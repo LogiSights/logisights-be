@@ -104,12 +104,13 @@ public class AdminService {
         long total = query.count();
         List<ParcelEntity> parcels = query.page(safePage, safeSize).list();
         Map<UUID, String> names = userRepository.namesById(parcels.stream()
-                .flatMap(parcel -> Stream.of(parcel.senderId, parcel.driverId))
+                .flatMap(parcel -> Stream.of(parcel.senderId, parcel.driverId, parcel.nextDriverId))
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet()));
         List<AdminParcelDto> items = parcels.stream()
                 .map(parcel -> new AdminParcelDto(ParcelDto.from(parcel), names.get(parcel.senderId),
-                        parcel.driverId == null ? null : names.get(parcel.driverId), parcel.autoAssigned))
+                        parcel.driverId == null ? null : names.get(parcel.driverId),
+                        parcel.nextDriverId == null ? null : names.get(parcel.nextDriverId), parcel.autoAssigned))
                 .toList();
         return new AdminParcelPageDto(items, total, safePage, safeSize);
     }

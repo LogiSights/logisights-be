@@ -25,6 +25,8 @@ public record ParcelDto(
         BigDecimal costKes,
         boolean paid,
         UUID driverId,
+        UUID nextDriverId,
+        boolean handedOver,
         Instant estimatedFrom,
         Instant estimatedTo,
         Instant createdAt,
@@ -33,7 +35,7 @@ public record ParcelDto(
     public static ParcelDto from(ParcelEntity e) {
         return new ParcelDto(e.id, e.trackingId, e.senderId, e.recipientName, e.recipientPhone, e.recipientEmail,
                 e.destinationAddress, e.originCity, e.city, e.weightKg, e.parcelType, e.pickupPointId,
-                e.status, e.costKes, e.paidAt != null, e.driverId, e.estimatedFrom, e.estimatedTo,
+                e.status, e.costKes, e.paidAt != null, e.driverId, e.nextDriverId, e.handedOverAt != null, e.estimatedFrom, e.estimatedTo,
                 e.createdAt, e.updatedAt);
     }
 }

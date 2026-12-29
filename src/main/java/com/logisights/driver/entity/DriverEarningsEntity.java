@@ -21,6 +21,9 @@ public class DriverEarningsEntity extends PanacheEntityBase {
     @Column(name = "parcel_id")
     public UUID parcelId;
 
+    @Enumerated(EnumType.STRING)
+    public EarningsLeg leg;
+
     @Column(name = "amount_kes")
     public BigDecimal amountKes;
 

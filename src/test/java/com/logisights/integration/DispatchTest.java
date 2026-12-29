@@ -4,6 +4,7 @@ import com.logisights.common.ParcelCity;
 import com.logisights.common.UserRole;
 import com.logisights.common.UserStatus;
 import com.logisights.dispatch.DispatchService;
+import com.logisights.parcel.repository.ParcelRepository;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -11,6 +12,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -23,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
+import static org.hamcrest.Matchers.hasSize;
 
 /** Tests allow two open parcels per driver, and parcels start in Kisumu so other tests' parcels stay out of it. */
 @QuarkusTest
@@ -30,6 +34,8 @@ class DispatchTest extends ApiTestSupport {
 
     @Inject
     DispatchService dispatchService;
+    @Inject
+    ParcelRepository parcelRepository;
 
     Account sender;
     Account admin;
@@ -208,5 +214,91 @@ class DispatchTest extends ApiTestSupport {
                 .limit(6).toArray(CompletableFuture[]::new)).join();
         assertThat(tasksOf(driver)).isEqualTo(2);
         finish(bookings.toArray(Booking[]::new));
+    }
+
+    private String ownerOf(Booking booking, String field) {
+        return as(admin).get("/parcels/" + booking.trackingId()).then().statusCode(200).extract().path(field);
+    }
+
+    /** Pretends the driver was chosen three hours ago. The limit is two. */
+    private void chosenLongAgo(Booking booking) {
+        QuarkusTransaction.requiringNew().run(() -> parcelRepository.update("assignedAt = ?1 where id = ?2",
+                Instant.now().minus(Duration.ofHours(3)), UUID.fromString(booking.id())));
+        dispatchService.takeBackUncollected();
+    }
+
+    private boolean isOnline(Account driver) {
+        return as(driver).get("/driver/earnings").then().extract().path("available");
+    }
+
+    private void adminsHeard(String title, int times) {
+        as(admin).queryParam("size", 100).get("/notifications").then()
+                .body("items.findAll { it.title == '%s' }".formatted(title), hasSize(times));
+    }
+
+    @Test
+    void aParcelNobodyCollectsGoesToTheNextDriverAndThenToAnAdmin() throws InterruptedException {
+        Account forgetful = driverIn(ParcelCity.KISUMU);
+        goOnline(forgetful);
+        Booking booking = paidFromKisumu();
+        assertThat(soon(() -> driverOf(booking) != null)).isTrue();
+        dispatchService.takeBackUncollected();
+        assertThat(driverOf(booking)).isEqualTo(forgetful.id().toString());
+
+        Account next = driverIn(ParcelCity.KISUMU);
+        goOnline(next);
+        String alert = "Nobody has collected " + booking.trackingId();
+        chosenLongAgo(booking);
+        assertThat(driverOf(booking)).isEqualTo(next.id().toString());
+        assertThat(isOnline(forgetful)).isFalse();
+        as(forgetful).get("/notifications").then()
+                .body("items[0].title", equalTo(booking.trackingId() + " is no longer yours"));
+        adminsHeard(alert, 0);
+
+        chosenLongAgo(booking);
+        assertThat(driverOf(booking)).isNull();
+        adminsHeard(alert, 1);
+        dispatchService.takeBackUncollected();
+        adminsHeard(alert, 1);
+        finish(booking);
+    }
+
+    @Test
+    void aCollectedParcelStaysWithItsDriver() throws InterruptedException {
+        Account driver = driverIn(ParcelCity.KISUMU);
+        goOnline(driver);
+        Booking booking = paidFromKisumu();
+        assertThat(soon(() -> driverOf(booking) != null)).isTrue();
+        drive(driver, booking, "COLLECTED").statusCode(200);
+        chosenLongAgo(booking);
+        assertThat(driverOf(booking)).isEqualTo(driver.id().toString());
+        assertThat(isOnline(driver)).isTrue();
+        finish(booking);
+    }
+
+    @Test
+    void anArrivedParcelIsOfferedToDriversInTheDestinationCity() throws InterruptedException {
+        Account longTrip = driverIn(ParcelCity.NAIROBI);
+        Account first = driverIn(ParcelCity.MOMBASA);
+        goOnline(first);
+        Booking booking = book(sender, null);
+        payAndSettle(sender, booking, "254712345678");
+        assign(admin, booking, longTrip.id()).statusCode(200);
+        Stream.of("COLLECTED", "IN_TRANSIT", "ARRIVED")
+                .forEach(status -> drive(longTrip, booking, status).statusCode(200));
+        assertThat(soon(() -> first.id().toString().equals(ownerOf(booking, "nextDriverId")))).isTrue();
+        assertThat(driverOf(booking)).isEqualTo(longTrip.id().toString());
+
+        chosenLongAgo(booking);
+        assertThat(ownerOf(booking, "nextDriverId")).isNull();
+        assertThat(isOnline(first)).isFalse();
+        adminsHeard("Nobody has collected " + booking.trackingId(), 1);
+
+        Account second = driverIn(ParcelCity.MOMBASA);
+        goOnline(second);
+        assertThat(soon(() -> second.id().toString().equals(ownerOf(booking, "nextDriverId")))).isTrue();
+        takeOver(second, booking).statusCode(200);
+        assertThat(driverOf(booking)).isEqualTo(second.id().toString());
+        finish(booking);
     }
 }

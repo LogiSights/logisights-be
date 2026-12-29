@@ -7,7 +7,9 @@ import com.logisights.common.ParcelStatus;
 import com.logisights.common.UserRole;
 import com.logisights.common.UserStatus;
 import com.logisights.dispatch.DispatchService;
+import com.logisights.driver.dto.DriverTaskDto;
 import com.logisights.driver.entity.DriverEarningsEntity;
+import com.logisights.driver.entity.EarningsLeg;
 import com.logisights.driver.repository.DriverEarningsRepository;
 import com.logisights.intelligence.PredictionService;
 import com.logisights.notification.MailSender;
@@ -78,6 +80,9 @@ public class ParcelService {
     @ConfigProperty(name = "driver.earnings-per-delivery-kes")
     BigDecimal earningsPerDelivery;
 
+    @ConfigProperty(name = "driver.earnings-per-long-trip-kes")
+    BigDecimal earningsPerLongTrip;
+
     @ConfigProperty(name = "app.frontend-base-url")
     String frontendBaseUrl;
 
@@ -140,8 +145,42 @@ public class ParcelService {
         return parcelRepository.findBySender(senderId).stream().map(ParcelDto::from).toList();
     }
 
-    public List<ParcelDto> listForDriver(UUID driverId) {
-        return parcelRepository.findByDriver(driverId).stream().map(ParcelDto::from).toList();
+    public List<DriverTaskDto> listForDriver(UUID driverId) {
+        return parcelRepository.findByDriver(driverId).stream()
+                .map(parcel -> new DriverTaskDto(ParcelDto.from(parcel), handoverFor(parcel, driverId)))
+                .toList();
+    }
+
+    private DriverTaskDto.Handover handoverFor(ParcelEntity parcel, UUID driverId) {
+        if (parcel.nextDriverId == null) {
+            return null;
+        }
+        boolean taking = driverId.equals(parcel.nextDriverId);
+        UserEntity other = userRepository.findById(taking ? parcel.driverId : parcel.nextDriverId);
+        return new DriverTaskDto.Handover(taking, other.name, other.phone);
+    }
+
+    /** The driver in the destination city confirms they have the parcel. From here on it is theirs. */
+    @Transactional
+    public ParcelDto takeOver(UUID parcelId, UUID driverId) {
+        ParcelEntity parcel = lock(parcelId);
+        if (!driverId.equals(parcel.nextDriverId)) {
+            throw ApiException.forbidden("This parcel is not waiting for you");
+        }
+        handOverTo(parcel, driverId);
+        return ParcelDto.from(parcel);
+    }
+
+    private void handOverTo(ParcelEntity parcel, UUID driverId) {
+        payDriver(parcel, EarningsLeg.LONG_TRIP, earningsPerLongTrip);
+        UUID previousDriverId = parcel.driverId;
+        parcel.driverId = driverId;
+        parcel.nextDriverId = null;
+        parcel.handedOverAt = Instant.now();
+        if (!driverId.equals(previousDriverId)) {
+            recordHistory(parcel, driverId, "Taken over by a driver in the destination city");
+            inboxService.takenOver(parcel, previousDriverId);
+        }
     }
 
     @Transactional(dontRollbackOn = PinException.class)
@@ -152,6 +191,9 @@ public class ParcelService {
         }
         if (request.status() == ParcelStatus.READY_FOR_PICKUP) {
             throw ApiException.forbidden("The pickup point checks this parcel in");
+        }
+        if (request.status() == ParcelStatus.OUT_FOR_DELIVERY && parcel.needsTakeover()) {
+            throw ApiException.conflict("Mark it arrived first. A driver there takes it to the door");
         }
         if (request.status() == ParcelStatus.DELIVERED && parcel.pickupPointId != null) {
             throw ApiException.conflict("This parcel goes to a pickup point, which hands it to the recipient");
@@ -189,14 +231,22 @@ public class ParcelService {
         if (next == ParcelStatus.COLLECTED && parcel.driverId == null) {
             throw ApiException.conflict("Assign a driver before collection");
         }
+        if (next == ParcelStatus.ARRIVED && !parcel.needsTakeover()) {
+            throw ApiException.conflict("Only a parcel that changes drivers in another city is marked arrived");
+        }
         if (next == ParcelStatus.FAILED && (note == null || note.isBlank())) {
             throw ApiException.badRequest("Give a reason when a delivery fails");
         }
 
         parcel.status = next;
+        // Whoever was on the way to take it over has nothing to take over any more.
+        parcel.nextDriverId = null;
         recordHistory(parcel, actorId, note);
+        if (next == ParcelStatus.ARRIVED) {
+            dispatchService.assignSoon();
+        }
         if (next == ParcelStatus.DELIVERED && parcel.driverId != null) {
-            awardDriverEarnings(parcel);
+            payForDelivery(parcel);
         }
         notifySenderOfStatusChange(parcel, note);
         inboxService.statusChanged(parcel, note);
@@ -220,6 +270,15 @@ public class ParcelService {
             throw ApiException.conflict(driver.status == UserStatus.PENDING
                     ? "This driver has not been approved yet"
                     : "This driver's account is suspended");
+        }
+        if (parcel.status == ParcelStatus.ARRIVED && parcel.needsTakeover()) {
+            if (driverId.equals(parcel.driverId)) {
+                // An admin decided the first driver finishes the trip.
+                handOverTo(parcel, driverId);
+            } else if (!driverId.equals(parcel.nextDriverId)) {
+                dispatchService.give(parcel, driver, false);
+            }
+            return ParcelDto.from(parcel);
         }
         if (parcel.status != ParcelStatus.PENDING) {
             throw ApiException.conflict("A driver already has this parcel");
@@ -258,7 +317,7 @@ public class ParcelService {
                 .filter(parcel -> switch (role) {
                     case ADMIN -> true;
                     case SENDER -> userId.equals(parcel.senderId);
-                    case DRIVER -> userId.equals(parcel.driverId);
+                    case DRIVER -> userId.equals(parcel.driverId) || userId.equals(parcel.nextDriverId);
                     case PICKUP -> parcel.pickupPointId != null
                             && pickupPointRepository.isStaffedBy(parcel.pickupPointId, userId);
                 })
@@ -299,11 +358,25 @@ public class ParcelService {
         }
     }
 
-    private void awardDriverEarnings(ParcelEntity parcel) {
+    /** A driver who drove between cities and then finished the trip is paid for both parts. */
+    private void payForDelivery(ParcelEntity parcel) {
+        if (parcel.isBetweenCities()) {
+            payDriver(parcel, EarningsLeg.LONG_TRIP, earningsPerLongTrip);
+        }
+        if (!parcel.isBetweenCities() || parcel.pickupPointId == null) {
+            payDriver(parcel, EarningsLeg.DELIVERY, earningsPerDelivery);
+        }
+    }
+
+    private void payDriver(ParcelEntity parcel, EarningsLeg leg, BigDecimal amount) {
+        if (driverEarningsRepository.isPaid(parcel.id, leg)) {
+            return;
+        }
         DriverEarningsEntity earnings = new DriverEarningsEntity();
         earnings.driverId = parcel.driverId;
         earnings.parcelId = parcel.id;
-        earnings.amountKes = earningsPerDelivery;
+        earnings.leg = leg;
+        earnings.amountKes = amount;
         driverEarningsRepository.persist(earnings);
     }
 

@@ -55,7 +55,9 @@ class RecipientTest extends ApiTestSupport {
         payAndSettle(sender, booking, "254712345678");
         assign(admin, booking, driver.id()).statusCode(200);
         drive(driver, booking, "COLLECTED").statusCode(200);
-        drive(driver, booking, "OUT_FOR_DELIVERY").statusCode(200);
+        // An admin can send it straight to the door. ParcelLifecycleTest covers the change of drivers.
+        as(admin).body("{\"status\":\"OUT_FOR_DELIVERY\"}").patch("/admin/parcels/" + booking.id() + "/status")
+                .then().statusCode(200);
         return booking;
     }
 

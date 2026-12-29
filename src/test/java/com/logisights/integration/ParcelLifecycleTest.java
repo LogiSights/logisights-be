@@ -14,6 +14,7 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 
 @QuarkusTest
 class ParcelLifecycleTest extends ApiTestSupport {
@@ -36,23 +37,103 @@ class ParcelLifecycleTest extends ApiTestSupport {
         return booking;
     }
 
+    private Booking paidAndAssignedInNairobi() {
+        Booking booking = bookFrom(sender, ParcelCity.NAIROBI);
+        payAndSettle(sender, booking, "254712345678");
+        assign(admin, booking, driver.id()).statusCode(200);
+        return booking;
+    }
+
+    private void earned(Account driver, float total) {
+        as(driver).get("/driver/earnings").then().statusCode(200)
+                .body("completedDeliveries", equalTo(1))
+                .body("deliveredToday", equalTo(1))
+                .body("totalEarningsKes", equalTo(total));
+    }
+
     @Test
     void homeDeliveryRunsFromBookingToEarnings() {
-        Booking booking = paidAndAssigned(null);
+        Booking booking = paidAndAssignedInNairobi();
         drive(driver, booking, "COLLECTED").statusCode(200);
         drive(driver, booking, "IN_TRANSIT").statusCode(200);
+        drive(driver, booking, "ARRIVED").statusCode(409).body("message", containsString("another city"));
         drive(driver, booking, "OUT_FOR_DELIVERY").statusCode(200);
         deliver(driver, booking, pinOf(sender, booking)).statusCode(200).body("status", equalTo("DELIVERED"));
 
         as(sender).get("/parcels/" + booking.trackingId() + "/history").then().statusCode(200)
                 .body("status", contains("PENDING", "PENDING", "COLLECTED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED"))
                 .body("note", hasItem("Payment confirmed via M-Pesa"));
-        as(driver).get("/driver/earnings").then().statusCode(200)
-                .body("completedDeliveries", equalTo(1))
-                .body("deliveredToday", equalTo(1))
-                .body("totalEarningsKes", equalTo(150.00f));
+        earned(driver, 150.00f);
 
         drive(driver, booking, "IN_TRANSIT").statusCode(409);
+    }
+
+    private Booking arrivedInMombasa() {
+        Booking booking = paidAndAssigned(null);
+        drive(driver, booking, "COLLECTED").statusCode(200);
+        drive(driver, booking, "IN_TRANSIT").statusCode(200);
+        drive(driver, booking, "OUT_FOR_DELIVERY").statusCode(409).body("message", containsString("arrived first"));
+        drive(driver, booking, "ARRIVED").statusCode(200).body("status", equalTo("ARRIVED"));
+        return booking;
+    }
+
+    @Test
+    void aSecondDriverTakesOverInTheDestinationCityAndBothArePaid() {
+        Account local = account(UserRole.DRIVER);
+        Booking booking = arrivedInMombasa();
+        as(driver).get("/driver/tasks").then().body("[0].status", equalTo("ARRIVED")).body("[0].handover", nullValue());
+        takeOver(local, booking).statusCode(403);
+        as(local).get("/parcels/" + booking.trackingId()).then().statusCode(404);
+
+        assign(admin, booking, local.id()).statusCode(200)
+                .body("driverId", equalTo(driver.id().toString()))
+                .body("nextDriverId", equalTo(local.id().toString()));
+        as(driver).get("/driver/tasks").then().body("[0].handover.taking", equalTo(false))
+                .body("[0].handover.phone", equalTo("254712345678"));
+        as(local).get("/driver/tasks").then().body("[0].handover.taking", equalTo(true));
+        as(admin).queryParam("size", 100).get("/admin/parcels").then()
+                .body("items.find { it.parcel.id == '%s' }.nextDriverName".formatted(booking.id()), equalTo("Test driver"));
+        drive(driver, booking, "OUT_FOR_DELIVERY").statusCode(409);
+        drive(local, booking, "OUT_FOR_DELIVERY").statusCode(403);
+        takeOver(driver, booking).statusCode(403);
+
+        takeOver(local, booking).statusCode(200).body("driverId", equalTo(local.id().toString()))
+                .body("nextDriverId", nullValue()).body("handedOver", equalTo(true));
+        takeOver(local, booking).statusCode(403);
+        earned(driver, 250.00f);
+        drive(driver, booking, "OUT_FOR_DELIVERY").statusCode(403);
+        assign(admin, booking, driver.id()).statusCode(409);
+
+        drive(local, booking, "OUT_FOR_DELIVERY").statusCode(200);
+        deliver(local, booking, pinOf(sender, booking)).statusCode(200);
+        earned(driver, 250.00f);
+        earned(local, 150.00f);
+        as(driver).get("/notifications").then().body("items.title", contains(
+                booking.trackingId() + " was handed over", "Hand over " + booking.trackingId(),
+                "Collect " + booking.trackingId()));
+        as(local).get("/notifications").then().body("items.title", contains("Take over " + booking.trackingId()));
+    }
+
+    @Test
+    void anAdminCanLetTheFirstDriverFinishTheTrip() {
+        Booking booking = arrivedInMombasa();
+        assign(admin, booking, driver.id()).statusCode(200).body("handedOver", equalTo(true));
+        drive(driver, booking, "OUT_FOR_DELIVERY").statusCode(200);
+        deliver(driver, booking, pinOf(sender, booking)).statusCode(200);
+        earned(driver, 400.00f);
+    }
+
+    @Test
+    void aFailedHandoverCanStartAgain() {
+        Account local = account(UserRole.DRIVER);
+        Booking booking = arrivedInMombasa();
+        assign(admin, booking, local.id()).statusCode(200);
+        drive(driver, booking, "FAILED").statusCode(200).body("nextDriverId", nullValue());
+        takeOver(local, booking).statusCode(403);
+        drive(driver, booking, "OUT_FOR_DELIVERY").statusCode(409);
+        drive(driver, booking, "IN_TRANSIT").statusCode(200);
+        drive(driver, booking, "ARRIVED").statusCode(200);
+        drive(driver, booking, "FAILED").statusCode(200);
     }
 
     @Test
@@ -88,7 +169,7 @@ class ParcelLifecycleTest extends ApiTestSupport {
                 .body("checkedInToday", equalTo(1))
                 .body("checkedOutToday", equalTo(1));
         as(agent).get("/pickup/activity").then().body("action", contains("CHECK_OUT", "CHECK_IN"));
-        as(driver).get("/driver/earnings").then().body("completedDeliveries", equalTo(1));
+        earned(driver, 250.00f);
     }
 
     @Test
@@ -120,7 +201,7 @@ class ParcelLifecycleTest extends ApiTestSupport {
 
     @Test
     void failedDeliveryNeedsAReasonAndCanBeRetried() {
-        Booking booking = paidAndAssigned(null);
+        Booking booking = paidAndAssignedInNairobi();
         drive(driver, booking, "COLLECTED").statusCode(200);
         drive(driver, booking, "OUT_FOR_DELIVERY").statusCode(200);
         as(driver).body("{\"status\":\"FAILED\"}").patch("/driver/tasks/" + booking.id() + "/status")
