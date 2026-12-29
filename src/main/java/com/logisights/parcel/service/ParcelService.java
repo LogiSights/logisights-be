@@ -111,7 +111,7 @@ public class ParcelService {
         parcel.heightCm = request.heightCm();
         parcel.parcelType = request.parcelType();
         parcel.pickupPointId = request.pickupPointId();
-        parcel.costKes = pricingService.computeCost(request.weightKg());
+        parcel.costKes = pricingService.computeCost(request.originCity(), request.city(), request.weightKg());
         parcel.status = ParcelStatus.PENDING;
         parcel.deliveryPin = DeliveryPin.generate();
         parcelRepository.persist(parcel);
