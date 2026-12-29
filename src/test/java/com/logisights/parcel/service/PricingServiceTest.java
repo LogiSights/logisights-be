@@ -25,13 +25,13 @@ class PricingServiceTest {
     }
 
     @Test
-    void roundsToTwoDecimalPlaces() {
+    void roundsUpToAWholeShilling() {
         PricingService service = newService();
 
         BigDecimal cost = service.computeCost(new BigDecimal("0.333"));
 
         assertThat(cost.scale()).isEqualTo(2);
-        assertThat(cost).isEqualByComparingTo("216.65");
+        assertThat(cost).isEqualByComparingTo("217.00");
     }
 
     @Test

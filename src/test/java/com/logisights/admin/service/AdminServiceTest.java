@@ -21,7 +21,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
-import java.sql.Date;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -122,7 +121,7 @@ class AdminServiceTest {
     void deliveryTrendMapsRows() {
         when(entityManager.createNativeQuery(anyString())).thenReturn(query);
         when(query.setParameter(anyString(), any())).thenReturn(query);
-        Object[] row = {Date.valueOf(LocalDate.of(2026, 1, 5)), 3};
+        Object[] row = {LocalDate.of(2026, 1, 5), 3};
         when(query.getResultList()).thenReturn(java.util.Collections.singletonList(row));
 
         List<DeliveryTrendPointDto> result = adminService.deliveryTrend(14);

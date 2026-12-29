@@ -23,6 +23,8 @@ cd ../../..
 ./mvnw quarkus:dev                   # http://localhost:8080, Flyway migrates on start
 ```
 
+On an empty database, dev mode creates one account per role (`sender@`, `driver@`, `pickup@` and `admin@logisights.dev`, password `logisights-dev`) and a pickup point in each city. Without a `RESEND_API_KEY`, emails are written to the log instead of sent.
+
 `application.properties` is gitignored so real local secrets never get committed. `example.application.properties` is the tracked template with placeholder defaults; copy it before first run. Required env vars (see that file for defaults/fallbacks): `DB_USERNAME`, `DB_PASSWORD`, `DB_URL`, `RESEND_API_KEY`, `MAIL_FROM_ADDRESS`, `FRONTEND_BASE_URL`, `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_SHORTCODE`, `MPESA_PASSKEY`, `MPESA_CALLBACK_URL`, `CORS_ORIGINS`.
 
 Health check: `GET /q/health`. Flyway migration lives at `src/main/resources/db/migration/V1__init_schema.sql`. This is the schema of record; don't hand-edit tables outside a new migration.
@@ -34,7 +36,7 @@ Health check: `GET /q/health`. Flyway migration lives at `src/main/resources/db/
 ./mvnw verify     # tests + JaCoCo coverage gate (90% line coverage on business logic)
 ```
 
-Tests run against a **separate `logisights_test` database**, never the `logisights` dev database. `docker/init-test-db.sql` provisions it automatically on a fresh `docker compose up -d` (existing local volumes need `CREATE DATABASE logisights_test OWNER logisights;` run once manually). The test datasource uses Hibernate `drop-and-create` and skips Flyway, so each `@QuarkusTest` run rebuilds its own schema from the entities and can never touch or be blocked by dev data. CI spins up its own throwaway Postgres service with that database name, so this isolation holds in both places. `UserRepositoryTest` asserts `current_database() = 'logisights_test'` as a regression guard on this wiring.
+Tests run against a **separate `logisights_test` database**, never the `logisights` dev database. `docker/init-test-db.sql` provisions it automatically on a fresh `docker compose up -d` (existing local volumes need `CREATE DATABASE logisights_test OWNER logisights;` run once manually). Each `@QuarkusTest` run empties that database and rebuilds it with the same Flyway migrations production uses, so a mismatch between the entities and the real schema fails the build. CI spins up its own throwaway Postgres service with that database name, so this isolation holds in both places. `UserRepositoryTest` asserts `current_database() = 'logisights_test'` as a regression guard on this wiring.
 
 Coverage excludes entities, DTOs, REST resources, and generated REST client interfaces; the gate targets the service layer where the business rules live.
 

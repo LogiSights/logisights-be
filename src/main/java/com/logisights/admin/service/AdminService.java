@@ -14,6 +14,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.transaction.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -73,7 +74,7 @@ public class AdminService {
                 .setParameter("days", days)
                 .getResultList();
         return rows.stream()
-                .map(r -> new DeliveryTrendPointDto(((java.sql.Date) r[0]).toLocalDate(), ((Number) r[1]).longValue()))
+                .map(r -> new DeliveryTrendPointDto((LocalDate) r[0], ((Number) r[1]).longValue()))
                 .collect(Collectors.toList());
     }
 
