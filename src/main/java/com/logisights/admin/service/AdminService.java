@@ -9,6 +9,7 @@ import com.logisights.common.ParcelCity;
 import com.logisights.common.ParcelStatus;
 import com.logisights.common.UserRole;
 import com.logisights.common.UserStatus;
+import com.logisights.dispatch.DispatchService;
 import com.logisights.notification.MailSender;
 import com.logisights.parcel.dto.ParcelDto;
 import com.logisights.parcel.entity.ParcelEntity;
@@ -49,23 +50,51 @@ public class AdminService {
     @Inject
     MailSender mailSender;
 
+    @Inject
+    DispatchService dispatchService;
+
     public List<UserDto> listUsers() {
         return userRepository.listAll().stream().map(UserDto::from).collect(Collectors.toList());
     }
 
     @Transactional
     public UserDto updateUserStatus(UUID userId, UserStatus status) {
+        if (status == UserStatus.PENDING) {
+            throw ApiException.badRequest("An account can only be approved, suspended or restored");
+        }
         UserEntity user = userRepository.findByIdOptional(userId)
                 .orElseThrow(() -> ApiException.notFound("User not found"));
 
-        boolean newlySuspended = status == UserStatus.SUSPENDED && user.status != UserStatus.SUSPENDED;
+        UserStatus previous = user.status;
         user.status = status;
-
-        if (newlySuspended) {
+        if (previous == UserStatus.PENDING) {
+            mailSender.sendAccountDecision(user.email, user.name, status == UserStatus.ACTIVE);
+        } else if (status == UserStatus.SUSPENDED && previous != UserStatus.SUSPENDED) {
             mailSender.sendAccountSuspended(user.email, user.name);
+        }
+        if (status == UserStatus.SUSPENDED && user.role == UserRole.DRIVER) {
+            takeOffDuty(user);
         }
 
         return UserDto.from(user);
+    }
+
+    private void takeOffDuty(UserEntity driver) {
+        driver.available = false;
+        // Written first, so automatic assignment cannot pick this driver again after the release.
+        userRepository.flush();
+        if (parcelRepository.releaseUncollected(driver.id) > 0) {
+            dispatchService.assignSoon();
+        }
+    }
+
+    @Transactional
+    public UserDto updateDriverCity(UUID driverId, ParcelCity city) {
+        UserEntity driver = userRepository.lockDriver(driverId)
+                .orElseThrow(() -> ApiException.notFound("Driver not found"));
+        driver.baseCity = city;
+        dispatchService.assignSoon();
+        return UserDto.from(driver);
     }
 
     public AdminParcelPageDto listParcels(ParcelStatus status, ParcelCity city, boolean needsDriver, int page, int size) {
@@ -80,7 +109,7 @@ public class AdminService {
                 .collect(Collectors.toSet()));
         List<AdminParcelDto> items = parcels.stream()
                 .map(parcel -> new AdminParcelDto(ParcelDto.from(parcel), names.get(parcel.senderId),
-                        parcel.driverId == null ? null : names.get(parcel.driverId)))
+                        parcel.driverId == null ? null : names.get(parcel.driverId), parcel.autoAssigned))
                 .toList();
         return new AdminParcelPageDto(items, total, safePage, safeSize);
     }
@@ -89,7 +118,7 @@ public class AdminService {
         Map<UUID, Long> open = parcelRepository.countOpenByDriver();
         return userRepository.list("role = ?1 and status = ?2 order by available desc, name",
                         UserRole.DRIVER, UserStatus.ACTIVE).stream()
-                .map(driver -> new AdminDriverDto(driver.id, driver.name, driver.phone, driver.available,
+                .map(driver -> new AdminDriverDto(driver.id, driver.name, driver.phone, driver.baseCity, driver.available,
                         open.getOrDefault(driver.id, 0L)))
                 .toList();
     }
@@ -124,7 +153,8 @@ public class AdminService {
         if (request.staffUserId() != null) {
             staffName = userRepository.findByIdOptional(request.staffUserId())
                     .filter(user -> user.role == UserRole.PICKUP)
-                    .orElseThrow(() -> ApiException.badRequest("Choose a pickup agent for this point"))
+                    .filter(user -> user.status == UserStatus.ACTIVE || user.id.equals(point.staffUserId))
+                    .orElseThrow(() -> ApiException.badRequest("Choose an approved pickup agent for this point"))
                     .name;
         }
         point.name = request.name().trim();

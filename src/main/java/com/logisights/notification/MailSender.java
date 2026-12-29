@@ -41,5 +41,8 @@ public interface MailSender {
     // Admin / account
     void sendAdminNewUserAlert(String adminEmail, String newUserName, String newUserEmail, String role);
 
+    /** Tells a new driver or pickup agent whether an admin approved them. */
+    void sendAccountDecision(String toEmail, String recipientName, boolean approved);
+
     void sendAccountSuspended(String toEmail, String recipientName);
 }

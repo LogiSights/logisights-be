@@ -2,6 +2,7 @@ package com.logisights.driver.service;
 
 import com.logisights.auth.repository.UserRepository;
 import com.logisights.common.ApiException;
+import com.logisights.dispatch.DispatchService;
 import com.logisights.driver.dto.DriverEarningsSummaryDto;
 import com.logisights.driver.repository.DriverEarningsRepository;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -24,6 +25,9 @@ public class DriverService {
     @Inject
     UserRepository userRepository;
 
+    @Inject
+    DispatchService dispatchService;
+
     public DriverEarningsSummaryDto earningsSummary(UUID driverId) {
         var earnings = driverEarningsRepository.findByDriver(driverId);
         var total = driverEarningsRepository.totalForDriver(driverId);
@@ -38,6 +42,9 @@ public class DriverService {
         userRepository.findByIdOptional(driverId)
                 .orElseThrow(() -> ApiException.notFound("Driver not found"))
                 .available = available;
+        if (available) {
+            dispatchService.assignSoon();
+        }
         return earningsSummary(driverId);
     }
 }

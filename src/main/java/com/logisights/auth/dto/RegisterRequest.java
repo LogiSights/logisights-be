@@ -1,5 +1,6 @@
 package com.logisights.auth.dto;
 
+import com.logisights.common.ParcelCity;
 import com.logisights.common.UserRole;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -11,6 +12,7 @@ public record RegisterRequest(
         @NotBlank @Email String email,
         @NotBlank String phone,
         @NotBlank @Size(min = 8, message = "Password must be at least 8 characters") String password,
-        @NotNull UserRole role
+        @NotNull UserRole role,
+        ParcelCity baseCity
 ) {
 }

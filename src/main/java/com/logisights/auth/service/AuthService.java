@@ -9,6 +9,7 @@ import com.logisights.auth.repository.PasswordResetTokenRepository;
 import com.logisights.auth.repository.UserRepository;
 import com.logisights.common.ApiException;
 import com.logisights.common.UserRole;
+import com.logisights.common.UserStatus;
 import com.logisights.notification.MailSender;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -54,6 +55,9 @@ public class AuthService {
         if (request.role() == UserRole.ADMIN) {
             throw ApiException.forbidden("Admin accounts cannot be self-registered");
         }
+        if (request.role() == UserRole.DRIVER && request.baseCity() == null) {
+            throw ApiException.badRequest("Choose the city you will collect parcels in");
+        }
         if (userRepository.existsByEmail(request.email())) {
             throw ApiException.conflict("An account with this email already exists");
         }
@@ -63,6 +67,13 @@ public class AuthService {
         user.email = request.email().toLowerCase();
         user.phone = request.phone();
         user.role = request.role();
+        if (user.role != UserRole.SENDER) {
+            // They handle other people's parcels, so an admin checks them first.
+            user.status = UserStatus.PENDING;
+        }
+        if (user.role == UserRole.DRIVER) {
+            user.baseCity = request.baseCity();
+        }
         user.passwordHash = passwordService.hash(request.password());
         userRepository.persist(user);
 
@@ -80,8 +91,11 @@ public class AuthService {
         if (!passwordService.matches(request.password(), user.passwordHash)) {
             throw ApiException.unauthorized("Invalid email or password");
         }
-        if (user.status == com.logisights.common.UserStatus.SUSPENDED) {
+        if (user.status == UserStatus.SUSPENDED) {
             throw ApiException.forbidden("This account has been suspended");
+        }
+        if (user.status == UserStatus.PENDING) {
+            throw ApiException.forbidden("We are still checking your account. We will email you once it is approved.");
         }
 
         String token = jwtService.issue(user);

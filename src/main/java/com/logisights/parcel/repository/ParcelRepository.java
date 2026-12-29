@@ -82,6 +82,35 @@ public class ParcelRepository implements PanacheRepositoryBase<ParcelEntity, UUI
                 : find(String.join(" and ", conditions), newestFirst, parameters);
     }
 
+    /** Paid parcels in this city that nobody has been assigned to, longest waiting first. */
+    public List<UUID> waitingForDriver(ParcelCity originCity, int limit) {
+        return getEntityManager().createQuery("select p.id from ParcelEntity p where p.originCity = :city "
+                        + "and p.driverId is null and p.paidAt is not null and p.status = :pending order by p.paidAt", UUID.class)
+                .setParameter("city", originCity)
+                .setParameter("pending", ParcelStatus.PENDING)
+                .setMaxResults(limit)
+                .getResultList();
+    }
+
+    public long countWaitingForDriver() {
+        return count("driverId is null and paidAt is not null and status = ?1", ParcelStatus.PENDING);
+    }
+
+    /** Takes back parcels this driver has not collected yet. */
+    public int releaseUncollected(UUID driverId) {
+        return update("driverId = null, assignedAt = null, autoAssigned = false where driverId = ?1 and status = ?2",
+                driverId, ParcelStatus.PENDING);
+    }
+
+    public Map<UUID, Instant> lastAssignedByDriver() {
+        Map<UUID, Instant> last = new HashMap<>();
+        getEntityManager().createQuery("select p.driverId, max(p.assignedAt) from ParcelEntity p "
+                        + "where p.driverId is not null and p.assignedAt is not null group by p.driverId", Object[].class)
+                .getResultList()
+                .forEach(row -> last.put((UUID) row[0], (Instant) row[1]));
+        return last;
+    }
+
     public Map<UUID, Long> countOpenByDriver() {
         Map<UUID, Long> counts = new HashMap<>();
         getEntityManager().createQuery("select p.driverId, count(p) from ParcelEntity p "

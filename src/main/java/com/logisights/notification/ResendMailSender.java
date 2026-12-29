@@ -47,6 +47,8 @@ public class ResendMailSender implements MailSender {
 
         static native TemplateInstance adminNewUserAlert(String newUserName, String newUserEmail, String role);
 
+        static native TemplateInstance accountDecision(String name, boolean approved, String loginUrl);
+
         static native TemplateInstance accountSuspended(String name);
     }
 
@@ -58,6 +60,9 @@ public class ResendMailSender implements MailSender {
 
     @ConfigProperty(name = "resend.api-key")
     String apiKey;
+
+    @ConfigProperty(name = "app.frontend-base-url")
+    String frontendBaseUrl;
 
     @ConfigProperty(name = "mail.from-address")
     String fromAddress;
@@ -130,6 +135,12 @@ public class ResendMailSender implements MailSender {
     public void sendAdminNewUserAlert(String adminEmail, String newUserName, String newUserEmail, String role) {
         send(adminEmail, "New user registered: " + newUserName,
                 Templates.adminNewUserAlert(newUserName, newUserEmail, role).render());
+    }
+
+    @Override
+    public void sendAccountDecision(String toEmail, String recipientName, boolean approved) {
+        send(toEmail, approved ? "Your Logisights account is approved" : "About your Logisights account",
+                Templates.accountDecision(recipientName, approved, frontendBaseUrl + "/login").render());
     }
 
     @Override

@@ -108,6 +108,8 @@ Any status except `DELIVERED` can become `FAILED`, with a reason. The allowed mo
 - **M-Pesa callbacks are proven by a secret in the path**, since Daraja cannot send a token. The amount is checked against the stored payment, and only a `PENDING` payment can change, so a repeated callback does nothing.
 - **`mpesa.mode=simulated`** (the dev and test default) approves payments without M-Pesa, through the same callback code. The app refuses to start with it in production.
 - **Suspension takes effect at once.** `ActiveUserFilter` checks the account on every signed-in request, because a token alone stays valid until it expires.
+- **New drivers and pickup agents wait for an admin.** They register as `PENDING` and cannot sign in until an admin approves them, because they handle other people's parcels. Accounts from before this rule stayed active.
+- **Paid parcels are assigned to drivers automatically.** `dispatch` picks an online driver who collects in the parcel's origin city and has fewer than `dispatch.max-open-parcels` open. The fewest open parcels wins, then the longest wait since the last one. It runs after a payment, when a driver comes online, and on a timer. The parcel and the city's drivers are locked while choosing, so two runs cannot overfill a driver. An admin can switch it off, and can always choose another driver before collection. Suspending a driver releases the parcels they have not collected.
 - **Pickup agents are limited to their own points**, through `pickup_points.staff_user_id`. Drivers see only parcels assigned to them. Anything else answers 404, the same as a wrong tracking ID.
 - **A delivery needs the recipient's PIN.** Drivers and pickup agents must enter it, and five wrong tries lock it for 15 minutes. Only the sender can read it (`GET /parcels/{trackingId}/pin`), and it is sent to the recipient. It is never in a response staff can see. An admin can complete a delivery without it, with a reason that goes into the history.
 - **Recipients have no account**, so `GET /public/track/{trackingId}` is open to anyone. It returns status, cities and times only, and is limited per visitor address. The website passes on visitor addresses, which are believed only from `TRUSTED_PROXIES`.
@@ -126,6 +128,7 @@ Each module follows `resource` (JAX-RS) then `service` (business logic, `@Transa
 | `auth` | `users`, `email_verification_tokens`, `password_reset_tokens` | Register/login/verify/reset. Tokens are stored as SHA-256 hashes only (`auth/service/TokenGenerator.java`); the raw token is emailed once. |
 | `parcel` | `parcels`, `parcel_status_history` | Booking, tracking, status transitions, pricing. |
 | `driver` | `driver_earnings` | Delivery task list (reuses `ParcelService`), earnings summary. |
+| `dispatch` | `dispatch_settings` | Gives waiting parcels to drivers, and the switch for it. |
 | `pickup` | `pickup_points`, `pickup_inventory`, `pickup_activity_log` | Pickup-point inventory plus check-in/check-out log. |
 | `payment` | `payments` | M-Pesa STK push plus callback webhook. |
 | `notification` | (none) | Resend email client, Qute templates, SMS providers, and `RecipientNotifier` for messages to recipients. |

@@ -78,6 +78,14 @@ abstract class ApiTestSupport {
                 """.formatted(point)).post("/parcels").then();
     }
 
+    Booking bookFrom(Account sender, ParcelCity origin) {
+        var response = as(sender).body("""
+                {"recipientName":"Bob Otieno","recipientPhone":"254700111222","destinationAddress":"Moi Avenue",
+                 "originCity":"%s","city":"NAIROBI","weightKg":2,"parcelType":"STANDARD"}
+                """.formatted(origin)).post("/parcels").then().statusCode(201).extract();
+        return new Booking(response.path("id"), response.path("trackingId"));
+    }
+
     Booking book(Account sender, UUID pickupPointId) {
         var response = tryBook(sender, pickupPointId).statusCode(201).extract();
         return new Booking(response.path("id"), response.path("trackingId"));
