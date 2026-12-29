@@ -3,6 +3,7 @@ package com.logisights.notification.inbox;
 import com.logisights.auth.entity.UserEntity;
 import com.logisights.auth.repository.UserRepository;
 import com.logisights.common.ParcelCity;
+import com.logisights.common.ParcelStatus;
 import com.logisights.common.UserRole;
 import com.logisights.common.UserStatus;
 import com.logisights.parcel.entity.ParcelEntity;
@@ -76,14 +77,39 @@ public class InboxService {
                 "The parcel stays booked. Pay again to have it collected.", senderLink(parcel));
     }
 
-    public void assigned(ParcelEntity parcel, UUID previousDriverId) {
-        tell(parcel.driverId, NotificationType.ACTION, "Collect " + parcel.trackingId,
-                name(parcel.originCity) + " to " + name(parcel.city) + ", "
-                        + parcel.weightKg.stripTrailingZeros().toPlainString() + " kg.", "/driver");
+    public void assigned(ParcelEntity parcel, UUID driverId, UUID previousDriverId) {
+        String weight = parcel.weightKg.stripTrailingZeros().toPlainString() + " kg.";
+        if (parcel.status == ParcelStatus.ARRIVED) {
+            tell(driverId, NotificationType.ACTION, "Take over " + parcel.trackingId,
+                    "It has arrived in " + name(parcel.city) + ". Meet the driver who has it. " + weight, "/driver");
+            tell(parcel.driverId, NotificationType.ACTION, "Hand over " + parcel.trackingId,
+                    "A driver in " + name(parcel.city) + " takes it from here. Call them to meet.", "/driver");
+        } else {
+            tell(driverId, NotificationType.ACTION, "Collect " + parcel.trackingId,
+                    name(parcel.originCity) + " to " + name(parcel.city) + ", " + weight, "/driver");
+        }
         if (previousDriverId != null) {
             tell(previousDriverId, NotificationType.UPDATE, parcel.trackingId + " went to another driver",
                     "You no longer need to collect it.", "/driver");
         }
+    }
+
+    public void takenOver(ParcelEntity parcel, UUID previousDriverId) {
+        tell(previousDriverId, NotificationType.UPDATE, parcel.trackingId + " was handed over",
+                "Your part of the trip is done and paid.", "/driver");
+    }
+
+    public void takenBack(ParcelEntity parcel, UUID driverId) {
+        tell(driverId, NotificationType.ACTION, parcel.trackingId + " is no longer yours",
+                "It was not collected in time, so you are now offline. Go online when you can take parcels again.",
+                "/driver");
+    }
+
+    public void nobodyCollected(ParcelEntity parcel) {
+        boolean isCollection = parcel.status == ParcelStatus.PENDING;
+        tellAdmins("Nobody has collected " + parcel.trackingId,
+                "The driver did not come. Choose another driver in "
+                        + name(isCollection ? parcel.originCity : parcel.city) + ".", "/admin/parcels");
     }
 
     public void unusualBooking(ParcelEntity parcel, String reason) {
@@ -95,6 +121,7 @@ public class InboxService {
         String city = name(parcel.city);
         switch (parcel.status) {
             case COLLECTED -> tellSender(parcel, "We have collected " + id, "It is on its way to " + city + ".");
+            case ARRIVED -> tellSender(parcel, id + " has arrived in " + city, "A driver there takes it to the door.");
             case OUT_FOR_DELIVERY -> {
                 tellSender(parcel, id + " is out for delivery", "It is on the last stretch in " + city + ".");
                 tellPickupAgent(parcel);

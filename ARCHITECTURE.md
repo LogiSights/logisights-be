@@ -88,6 +88,8 @@ stateDiagram-v2
     COLLECTED --> OUT_FOR_DELIVERY
     COLLECTED --> READY_FOR_PICKUP: agent checks in
     IN_TRANSIT --> OUT_FOR_DELIVERY
+    IN_TRANSIT --> ARRIVED: home delivery in another city
+    ARRIVED --> OUT_FOR_DELIVERY: taken over by a driver there
     IN_TRANSIT --> READY_FOR_PICKUP: agent checks in
     OUT_FOR_DELIVERY --> DELIVERED: driver enters PIN
     OUT_FOR_DELIVERY --> READY_FOR_PICKUP: agent checks in
@@ -110,6 +112,9 @@ Any status except `DELIVERED` can become `FAILED`, with a reason. The allowed mo
 - **Suspension takes effect at once.** `ActiveUserFilter` checks the account on every signed-in request, because a token alone stays valid until it expires.
 - **New drivers and pickup agents wait for an admin.** They register as `PENDING` and cannot sign in until an admin approves them, because they handle other people's parcels. Accounts from before this rule stayed active.
 - **Paid parcels are assigned to drivers automatically.** `dispatch` picks an online driver who collects in the parcel's origin city and has fewer than `dispatch.max-open-parcels` open. The fewest open parcels wins, then the longest wait since the last one. It runs after a payment, when a driver comes online, and on a timer. The parcel and the city's drivers are locked while choosing, so two runs cannot overfill a driver. An admin can switch it off, and can always choose another driver before collection. Suspending a driver releases the parcels they have not collected.
+- **A parcel has to be collected in time.** After `dispatch.collect-within` (two hours) it is taken back, its driver goes offline, and another driver in the city gets it. When nobody is free, admins are told. The same limit applies to taking over a parcel that has arrived.
+- **A home delivery in another city changes drivers there.** The first driver marks it `ARRIVED`, `dispatch` offers it to a driver based in that city (`parcels.next_driver_id`), and it becomes theirs when they confirm they have it. The first driver keeps responsibility until then. An admin can let the first driver finish the trip instead. At a pickup point the agent takes over, so no second driver is needed.
+- **Drivers are paid per part of a trip**: `driver.earnings-per-long-trip-kes` for driving between cities and `driver.earnings-per-delivery-kes` for the delivery to the door. The database allows each part once per parcel.
 - **Pickup agents are limited to their own points**, through `pickup_points.staff_user_id`. Drivers see only parcels assigned to them. Anything else answers 404, the same as a wrong tracking ID.
 - **A delivery needs the recipient's PIN.** Drivers and pickup agents must enter it, and five wrong tries lock it for 15 minutes. Only the sender can read it (`GET /parcels/{trackingId}/pin`), and it is sent to the recipient. It is never in a response staff can see. An admin can complete a delivery without it, with a reason that goes into the history.
 - **Recipients have no account**, so `GET /public/track/{trackingId}` is open to anyone. It returns status, cities and times only, and is limited per visitor address. The website passes on visitor addresses, which are believed only from `TRUSTED_PROXIES`.

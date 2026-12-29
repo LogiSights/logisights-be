@@ -22,6 +22,11 @@ import java.util.UUID;
 @ApplicationScoped
 public class ParcelRepository implements PanacheRepositoryBase<ParcelEntity, UUID> {
 
+    private static final String WAITS_FOR_COLLECTION = "(status = PENDING and driverId is null and paidAt is not null)";
+    private static final String WAITS_FOR_TAKEOVER =
+            "(status = ARRIVED and nextDriverId is null and handedOverAt is null)";
+    private static final String NEEDS_DRIVER = "(" + WAITS_FOR_COLLECTION + " or " + WAITS_FOR_TAKEOVER + ")";
+
     public Optional<ParcelEntity> findByTrackingId(String trackingId) {
         return find("trackingId", trackingId).firstResultOptional();
     }
@@ -30,8 +35,9 @@ public class ParcelRepository implements PanacheRepositoryBase<ParcelEntity, UUI
         return find("senderId", Sort.descending("createdAt"), senderId).list();
     }
 
+    /** Includes parcels this driver should take over. */
     public List<ParcelEntity> findByDriver(UUID driverId) {
-        return find("driverId", Sort.descending("createdAt"), driverId).list();
+        return find("driverId = ?1 or nextDriverId = ?1", Sort.descending("createdAt"), driverId).list();
     }
 
     public boolean existsByTrackingId(String trackingId) {
@@ -60,7 +66,7 @@ public class ParcelRepository implements PanacheRepositoryBase<ParcelEntity, UUI
         return ids.isEmpty() ? List.of() : list("id in ?1", ids);
     }
 
-    /** Newest first. {@code needsDriver} keeps only paid parcels nobody has been assigned to. */
+    /** Newest first. {@code needsDriver} keeps only parcels that wait for someone to be assigned. */
     public PanacheQuery<ParcelEntity> search(ParcelStatus status, ParcelCity city, boolean needsDriver) {
         List<String> conditions = new ArrayList<>();
         Parameters parameters = new Parameters();
@@ -73,8 +79,7 @@ public class ParcelRepository implements PanacheRepositoryBase<ParcelEntity, UUI
             parameters.and("city", city);
         }
         if (needsDriver) {
-            conditions.add("driverId is null and paidAt is not null and status = :pending");
-            parameters.and("pending", ParcelStatus.PENDING);
+            conditions.add(NEEDS_DRIVER);
         }
         Sort newestFirst = Sort.descending("createdAt");
         return conditions.isEmpty()
@@ -82,42 +87,55 @@ public class ParcelRepository implements PanacheRepositoryBase<ParcelEntity, UUI
                 : find(String.join(" and ", conditions), newestFirst, parameters);
     }
 
-    /** Paid parcels in this city that nobody has been assigned to, longest waiting first. */
-    public List<UUID> waitingForDriver(ParcelCity originCity, int limit) {
-        return getEntityManager().createQuery("select p.id from ParcelEntity p where p.originCity = :city "
-                        + "and p.driverId is null and p.paidAt is not null and p.status = :pending order by p.paidAt", UUID.class)
-                .setParameter("city", originCity)
-                .setParameter("pending", ParcelStatus.PENDING)
+    /** Parcels a driver in this city should collect or take over, longest waiting first. */
+    public List<UUID> waitingForDriver(ParcelCity driverCity, int limit) {
+        return getEntityManager().createQuery("select id from ParcelEntity where (originCity = :city and "
+                        + WAITS_FOR_COLLECTION + ") or (city = :city and " + WAITS_FOR_TAKEOVER + ") "
+                        + "order by coalesce(paidAt, createdAt)", UUID.class)
+                .setParameter("city", driverCity)
                 .setMaxResults(limit)
                 .getResultList();
     }
 
     public long countWaitingForDriver() {
-        return count("driverId is null and paidAt is not null and status = ?1", ParcelStatus.PENDING);
+        return count(NEEDS_DRIVER);
     }
 
-    /** Takes back parcels this driver has not collected yet. */
+    /** Parcels whose driver was chosen before this moment and has still not collected or taken them over. */
+    public List<UUID> uncollectedSince(Instant assignedBefore) {
+        return getEntityManager().createQuery("select id from ParcelEntity where assignedAt < :before and "
+                        + "((status = PENDING and driverId is not null) or nextDriverId is not null)", UUID.class)
+                .setParameter("before", assignedBefore)
+                .getResultList();
+    }
+
+    /** Takes back parcels this driver has not collected or taken over yet. */
     public int releaseUncollected(UUID driverId) {
         return update("driverId = null, assignedAt = null, autoAssigned = false where driverId = ?1 and status = ?2",
-                driverId, ParcelStatus.PENDING);
+                driverId, ParcelStatus.PENDING)
+                + update("nextDriverId = null, assignedAt = null, autoAssigned = false where nextDriverId = ?1", driverId);
     }
 
     public Map<UUID, Instant> lastAssignedByDriver() {
         Map<UUID, Instant> last = new HashMap<>();
-        getEntityManager().createQuery("select p.driverId, max(p.assignedAt) from ParcelEntity p "
-                        + "where p.driverId is not null and p.assignedAt is not null group by p.driverId", Object[].class)
+        getEntityManager().createQuery("select coalesce(p.nextDriverId, p.driverId), max(p.assignedAt) "
+                        + "from ParcelEntity p where p.driverId is not null and p.assignedAt is not null "
+                        + "group by coalesce(p.nextDriverId, p.driverId)", Object[].class)
                 .getResultList()
                 .forEach(row -> last.put((UUID) row[0], (Instant) row[1]));
         return last;
     }
 
+    /** Parcels each driver has, should collect or should take over. */
     public Map<UUID, Long> countOpenByDriver() {
         Map<UUID, Long> counts = new HashMap<>();
-        getEntityManager().createQuery("select p.driverId, count(p) from ParcelEntity p "
-                        + "where p.driverId is not null and p.status not in (:closed) group by p.driverId", Object[].class)
-                .setParameter("closed", List.of(ParcelStatus.DELIVERED, ParcelStatus.FAILED))
-                .getResultList()
-                .forEach(row -> counts.put((UUID) row[0], (Long) row[1]));
+        for (String driver : List.of("driverId", "nextDriverId")) {
+            getEntityManager().createQuery("select p." + driver + ", count(p) from ParcelEntity p where p." + driver
+                            + " is not null and p.status not in (:closed) group by p." + driver, Object[].class)
+                    .setParameter("closed", List.of(ParcelStatus.DELIVERED, ParcelStatus.FAILED))
+                    .getResultList()
+                    .forEach(row -> counts.merge((UUID) row[0], (Long) row[1], Long::sum));
+        }
         return counts;
     }
 }

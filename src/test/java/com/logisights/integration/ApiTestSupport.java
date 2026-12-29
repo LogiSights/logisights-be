@@ -126,6 +126,10 @@ abstract class ApiTestSupport {
                 """.formatted(status)).patch("/driver/tasks/" + booking.id() + "/status").then();
     }
 
+    ValidatableResponse takeOver(Account driver, Booking booking) {
+        return as(driver).post("/driver/tasks/" + booking.id() + "/take-over").then();
+    }
+
     String pinOf(Account sender, Booking booking) {
         return as(sender).get("/parcels/" + booking.trackingId() + "/pin").then().statusCode(200).extract().path("pin");
     }

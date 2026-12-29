@@ -32,9 +32,12 @@ public class DriverService {
         var earnings = driverEarningsRepository.findByDriver(driverId);
         var total = driverEarningsRepository.totalForDriver(driverId);
         Instant today = LocalDate.now(NAIROBI).atStartOfDay(NAIROBI).toInstant();
-        long deliveredToday = earnings.stream().filter(e -> !e.createdAt.isBefore(today)).count();
+        // One parcel can pay twice, once for the long trip and once for the delivery.
+        long completed = earnings.stream().map(e -> e.parcelId).distinct().count();
+        long deliveredToday = earnings.stream().filter(e -> !e.createdAt.isBefore(today))
+                .map(e -> e.parcelId).distinct().count();
         boolean available = userRepository.findByIdOptional(driverId).map(user -> user.available).orElse(false);
-        return new DriverEarningsSummaryDto(driverId, available, total, earnings.size(), deliveredToday);
+        return new DriverEarningsSummaryDto(driverId, available, total, completed, deliveredToday);
     }
 
     @Transactional

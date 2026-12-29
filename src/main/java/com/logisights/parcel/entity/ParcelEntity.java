@@ -73,6 +73,15 @@ public class ParcelEntity extends PanacheEntityBase {
     @Column(name = "driver_id")
     public UUID driverId;
 
+    /** Who should take the parcel over in the destination city, until they confirm they have it. */
+    @Column(name = "next_driver_id")
+    public UUID nextDriverId;
+
+    /** When a driver in the destination city took over. */
+    @Column(name = "handed_over_at")
+    public Instant handedOverAt;
+
+    /** When the latest driver was chosen, for collection or for taking over. */
     @Column(name = "assigned_at")
     public Instant assignedAt;
 
@@ -101,6 +110,24 @@ public class ParcelEntity extends PanacheEntityBase {
 
     @Column(name = "updated_at")
     public Instant updatedAt = Instant.now();
+
+    public boolean isBetweenCities() {
+        return originCity != city;
+    }
+
+    /** At a pickup point the agent takes over instead, so the first driver goes all the way. */
+    public boolean needsTakeover() {
+        return isBetweenCities() && pickupPointId == null && handedOverAt == null;
+    }
+
+    /** Paid and not given to anyone yet, or arrived in another city with nobody chosen to take it over. */
+    public boolean waitsForDriver() {
+        return switch (status) {
+            case PENDING -> paidAt != null && driverId == null;
+            case ARRIVED -> needsTakeover() && nextDriverId == null;
+            default -> false;
+        };
+    }
 
     @PrePersist
     void onCreate() {
