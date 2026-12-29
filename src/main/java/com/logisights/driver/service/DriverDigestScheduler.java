@@ -13,6 +13,7 @@ import jakarta.inject.Inject;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
@@ -23,6 +24,7 @@ import java.util.List;
 public class DriverDigestScheduler {
 
     private static final DateTimeFormatter LABEL_FORMAT = DateTimeFormatter.ofPattern("MMM d");
+    private static final ZoneId NAIROBI = ZoneId.of("Africa/Nairobi");
 
     @Inject
     UserRepository userRepository;
@@ -33,17 +35,17 @@ public class DriverDigestScheduler {
     @Inject
     MailSender mailSender;
 
-    @Scheduled(cron = "0 0 8 ? * MON")
+    @Scheduled(cron = "0 0 8 ? * MON", timeZone = "Africa/Nairobi")
     void sendWeeklyDigests() {
         List<UserEntity> drivers = userRepository.list("role = ?1 and status = ?2", UserRole.DRIVER, UserStatus.ACTIVE);
 
-        LocalDate weekEnd = LocalDate.now();
+        LocalDate weekEnd = LocalDate.now(NAIROBI);
         LocalDate weekStart = weekEnd.minusDays(7);
         String weekLabel = weekStart.format(LABEL_FORMAT) + " - " + weekEnd.format(LABEL_FORMAT);
 
         for (UserEntity driver : drivers) {
             List<DriverEarningsEntity> weekEarnings = driverEarningsRepository.list(
-                    "driverId = ?1 and createdAt >= ?2", driver.id, weekStart.atStartOfDay());
+                    "driverId = ?1 and createdAt >= ?2", driver.id, weekStart.atStartOfDay(NAIROBI).toInstant());
 
             if (weekEarnings.isEmpty()) {
                 continue;

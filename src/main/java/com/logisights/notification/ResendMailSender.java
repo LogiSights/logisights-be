@@ -1,11 +1,14 @@
 package com.logisights.notification;
 
+import com.logisights.common.AfterCommit;
 import com.logisights.notification.client.ResendApi;
 import com.logisights.notification.dto.ResendEmailRequest;
 import io.quarkus.logging.Log;
 import io.quarkus.qute.CheckedTemplate;
 import io.quarkus.qute.TemplateInstance;
+import io.quarkus.runtime.LaunchMode;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 
@@ -46,6 +49,9 @@ public class ResendMailSender implements MailSender {
 
         static native TemplateInstance accountSuspended(String name);
     }
+
+    @Inject
+    AfterCommit afterCommit;
 
     @RestClient
     ResendApi resendApi;
@@ -133,7 +139,23 @@ public class ResendMailSender implements MailSender {
                 Templates.accountSuspended(recipientName).render());
     }
 
+    private boolean isConfigured() {
+        return !apiKey.isBlank() && !"changeme".equals(apiKey);
+    }
+
     private void send(String toEmail, String subject, String html) {
+        afterCommit.run("email to " + toEmail, () -> deliver(toEmail, subject, html));
+    }
+
+    private void deliver(String toEmail, String subject, String html) {
+        if (!isConfigured()) {
+            Log.warn("Email not sent, RESEND_API_KEY is not set: \"" + subject + "\" to " + toEmail);
+            if (LaunchMode.current() == LaunchMode.DEVELOPMENT) {
+                // Contains one-time links, so only ever log the body on a developer machine.
+                Log.info(html);
+            }
+            return;
+        }
         var request = new ResendEmailRequest(fromAddress, List.of(toEmail), subject, html, null);
         try {
             resendApi.send("Bearer " + apiKey, request);

@@ -47,7 +47,7 @@ class DriverDigestSchedulerTest {
         driver.role = UserRole.DRIVER;
         when(userRepository.list(anyString(), any(UserRole.class), any(com.logisights.common.UserStatus.class)))
                 .thenReturn(List.of(driver));
-        when(driverEarningsRepository.list(anyString(), any(UUID.class), any(java.time.LocalDateTime.class)))
+        when(driverEarningsRepository.list(anyString(), any(UUID.class), any(java.time.Instant.class)))
                 .thenReturn(List.of());
 
         scheduler.sendWeeklyDigests();
@@ -67,7 +67,7 @@ class DriverDigestSchedulerTest {
 
         DriverEarningsEntity earning = new DriverEarningsEntity();
         earning.amountKes = new BigDecimal("150.00");
-        when(driverEarningsRepository.list(anyString(), any(UUID.class), any(java.time.LocalDateTime.class)))
+        when(driverEarningsRepository.list(anyString(), any(UUID.class), any(java.time.Instant.class)))
                 .thenReturn(List.of(earning));
 
         scheduler.sendWeeklyDigests();
