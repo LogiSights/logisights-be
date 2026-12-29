@@ -2,6 +2,7 @@ package com.logisights.parcel.resource;
 
 import com.logisights.common.CurrentUser;
 import com.logisights.parcel.dto.BookParcelRequest;
+import com.logisights.parcel.dto.DeliveryPinDto;
 import com.logisights.parcel.dto.ParcelDto;
 import com.logisights.parcel.dto.ParcelHistoryDto;
 import com.logisights.parcel.service.ParcelService;
@@ -49,6 +50,13 @@ public class ParcelResource {
     @Path("/{trackingId}")
     public ParcelDto getByTrackingId(@PathParam("trackingId") String trackingId) {
         return parcelService.getVisible(trackingId, currentUser.id(), currentUser.role());
+    }
+
+    @GET
+    @Path("/{trackingId}/pin")
+    @RolesAllowed("SENDER")
+    public DeliveryPinDto pin(@PathParam("trackingId") String trackingId) {
+        return parcelService.pin(trackingId, currentUser.id());
     }
 
     @GET

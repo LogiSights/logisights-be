@@ -73,6 +73,15 @@ public class ParcelEntity extends PanacheEntityBase {
     @Column(name = "driver_id")
     public UUID driverId;
 
+    @Column(name = "delivery_pin")
+    public String deliveryPin;
+
+    @Column(name = "pin_failed_attempts")
+    public int pinFailedAttempts;
+
+    @Column(name = "pin_locked_until")
+    public Instant pinLockedUntil;
+
     @Column(name = "created_at")
     public Instant createdAt = Instant.now();
 

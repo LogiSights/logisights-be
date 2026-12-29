@@ -23,6 +23,7 @@ flowchart LR
     DB[(PostgreSQL\nlogisights)]
     RESEND[[Resend\ntransactional email]]
     MPESA[[Safaricom Daraja\nM-Pesa]]
+    AT[["Africa's Talking\nSMS, off by default"]]
 
     FE -->|"JWT bearer, REST/JSON"| AUTH
     FE --> PARCEL
@@ -44,6 +45,7 @@ flowchart LR
     PICKUP --> NOTIF
     ADMIN --> NOTIF
     NOTIF --> RESEND
+    NOTIF -.-> AT
 
     PAYMENT -->|"STK push"| MPESA
     MPESA -->|"callback webhook"| PAYMENT
@@ -72,6 +74,7 @@ sequenceDiagram
     Pay->>Pay: cross-check callback amount against stored payment
     Pay->>API: mark parcel paid (delivery status unchanged)
     Pay->>Mail: payment confirmation email
+    API->>Mail: tell the recipient, with the PIN and tracking link
 ```
 
 ## Parcel lifecycle
@@ -85,9 +88,9 @@ stateDiagram-v2
     COLLECTED --> READY_FOR_PICKUP: agent checks in
     IN_TRANSIT --> OUT_FOR_DELIVERY
     IN_TRANSIT --> READY_FOR_PICKUP: agent checks in
-    OUT_FOR_DELIVERY --> DELIVERED: driver hands over
+    OUT_FOR_DELIVERY --> DELIVERED: driver enters PIN
     OUT_FOR_DELIVERY --> READY_FOR_PICKUP: agent checks in
-    READY_FOR_PICKUP --> DELIVERED: agent hands over
+    READY_FOR_PICKUP --> DELIVERED: agent enters PIN
     FAILED --> IN_TRANSIT: retry
     FAILED --> OUT_FOR_DELIVERY: retry
     DELIVERED --> [*]
@@ -105,8 +108,11 @@ Any status except `DELIVERED` can become `FAILED`, with a reason. The allowed mo
 - **`mpesa.mode=simulated`** (the dev and test default) approves payments without M-Pesa, through the same callback code. The app refuses to start with it in production.
 - **Suspension takes effect at once.** `ActiveUserFilter` checks the account on every signed-in request, because a token alone stays valid until it expires.
 - **Pickup agents are limited to their own points**, through `pickup_points.staff_user_id`. Drivers see only parcels assigned to them. Anything else answers 404, the same as a wrong tracking ID.
+- **A delivery needs the recipient's PIN.** Drivers and pickup agents must enter it, and five wrong tries lock it for 15 minutes. Only the sender can read it (`GET /parcels/{trackingId}/pin`), and it is sent to the recipient. It is never in a response staff can see. An admin can complete a delivery without it, with a reason that goes into the history.
+- **Recipients have no account**, so `GET /public/track/{trackingId}` is open to anyone. It returns status, cities and times only, and is limited per visitor address. The website passes on visitor addresses, which are believed only from `TRUSTED_PROXIES`.
+- **SMS sits behind `SmsSender`**, chosen by `sms.provider`. `log` is the default and sends nothing. `africastalking` needs an account, and the app refuses to start without one. Recipients are first contacted after payment, so an unpaid booking cannot be used to message strangers.
 - **Pricing is server-authoritative**: `parcel/service/PricingService.java` is the single place cost is computed (`base + per-kg x weight`), replacing the frontend's client-side calculation so a tampered client can't under-quote a delivery.
-- **`payment` and `notification` are the only modules that talk to the outside world.** Daraja and Resend specifics stay inside those two packages so a second payment or email provider could be added without touching `parcel`, `auth`, or `admin`.
+- **`payment` and `notification` are the only modules that talk to the outside world.** Daraja, Resend and Africa's Talking specifics stay inside those two packages so a second payment or email provider could be added without touching `parcel`, `auth`, or `admin`.
 - **The frontend never talks to Postgres, Resend, or Daraja directly.** Everything goes through the Quarkus REST API, which is also where authorization (`@RolesAllowed`, ownership checks) and pricing integrity live, since the frontend is untrusted input.
 
 ## Module layout
@@ -120,6 +126,7 @@ Each module follows `resource` (JAX-RS) then `service` (business logic, `@Transa
 | `driver` | `driver_earnings` | Delivery task list (reuses `ParcelService`), earnings summary. |
 | `pickup` | `pickup_points`, `pickup_inventory`, `pickup_activity_log` | Pickup-point inventory plus check-in/check-out log. |
 | `payment` | `payments` | M-Pesa STK push plus callback webhook. |
-| `notification` | (none) | Resend email client plus Qute templates. |
+| `notification` | (none) | Resend email client, Qute templates, SMS providers, and `RecipientNotifier` for messages to recipients. |
+| `tracking` | (none) | Public tracking lookup and its rate limit. |
 | `admin` | (none) | User management plus analytics endpoints. All stats are live SQL aggregates over the tables above (`admin/service/AdminService.java`), not separately stored. |
 | `common` | (none) | Shared enums (`UserRole`, `ParcelStatus`, ...) and `ApiException`/`ApiExceptionMapper` for consistent JSON error bodies. |

@@ -6,6 +6,8 @@ import jakarta.validation.constraints.NotNull;
 
 public record RecordActivityRequest(
         @NotBlank String trackingId,
-        @NotNull PickupActivityAction action
+        @NotNull PickupActivityAction action,
+        /* Required to hand a parcel over. */
+        String pin
 ) {
 }

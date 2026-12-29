@@ -90,6 +90,7 @@ class RealSchemaTest {
             parcel.destinationAddress = "Moi Ave";
             parcel.originCity = ParcelCity.NAIROBI;
             parcel.city = ParcelCity.MOMBASA;
+            parcel.deliveryPin = "123456";
             parcel.weightKg = BigDecimal.ONE;
             parcel.parcelType = "STANDARD";
             parcel.costKes = new BigDecimal("250.00");
