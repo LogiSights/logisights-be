@@ -18,6 +18,7 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 
+import static org.hamcrest.Matchers.hasKey;
 import static io.restassured.RestAssured.given;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -79,6 +80,22 @@ class RecipientTest extends ApiTestSupport {
 
     private List<String> about(Booking booking) {
         return texts.stream().filter(text -> text.contains(booking.trackingId())).toList();
+    }
+
+    @Test
+    void aRecipientWhoPaysIsToldTheAmountOnceWeHaveTheParcel() {
+        var response = as(sender).body("""
+                {"recipientName":"Bob Otieno","recipientPhone":"254700111222","destinationAddress":"Moi Avenue",
+                 "originCity":"MACHAKOS","city":"MACHAKOS","weightKg":2,"parcelType":"STANDARD",
+                 "feePayer":"RECIPIENT","goodsAmountKes":1500}
+                """).post("/parcels").then().statusCode(201).extract();
+        Booking booking = new Booking(response.path("id"), response.path("trackingId"));
+        assign(admin, booking, driver.id()).statusCode(200);
+        assertThat(about(booking)).isEmpty();
+        drive(driver, booking, "COLLECTED").statusCode(200);
+        assertThat(textsAbout(booking, 1).getFirst()).contains("Have Ksh 1,800 ready");
+        given().get("/public/track/" + booking.trackingId()).then().statusCode(200)
+                .body("$", not(hasKey("toCollectKes")));
     }
 
     @Test

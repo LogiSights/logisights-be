@@ -1,5 +1,6 @@
 package com.logisights.pickup.service;
 
+import com.logisights.cash.CashService;
 import com.logisights.auth.entity.UserEntity;
 import com.logisights.auth.repository.UserRepository;
 import com.logisights.common.ApiException;
@@ -60,6 +61,9 @@ public class PickupService {
     @Inject
     ParcelService parcelService;
 
+    @Inject
+    CashService cashService;
+
     public List<PickupPointDto> listPoints(ParcelCity city) {
         return pickupPointRepository.findByCity(city).stream().map(PickupPointDto::from).toList();
     }
@@ -90,7 +94,8 @@ public class PickupService {
         return new PickupSummaryDto(
                 inventoryRepository.findWaiting(points).size(),
                 activityLogRepository.countSince(points, PickupActivityAction.CHECK_IN, today),
-                activityLogRepository.countSince(points, PickupActivityAction.CHECK_OUT, today));
+                activityLogRepository.countSince(points, PickupActivityAction.CHECK_OUT, today),
+                cashService.heldBy(staffUserId));
     }
 
     @Transactional(dontRollbackOn = PinException.class)
@@ -103,7 +108,7 @@ public class PickupService {
         if (request.action() == PickupActivityAction.CHECK_IN) {
             checkIn(parcel, staffUserId);
         } else {
-            checkOut(parcel, staffUserId, request.pin());
+            checkOut(parcel, staffUserId, request);
         }
 
         PickupActivityLogEntity log = new PickupActivityLogEntity();
@@ -127,10 +132,10 @@ public class PickupService {
         inventoryRepository.persist(item);
     }
 
-    private void checkOut(ParcelEntity parcel, UUID staffUserId, String pin) {
+    private void checkOut(ParcelEntity parcel, UUID staffUserId, RecordActivityRequest request) {
         PickupInventoryEntity item = inventoryRepository.findWaitingParcel(parcel.id)
                 .orElseThrow(() -> ApiException.conflict("Check this parcel in before handing it over"));
-        parcelService.deliver(parcel, staffUserId, pin, "Collected by the recipient");
+        parcelService.deliver(parcel, staffUserId, request.pin(), "Collected by the recipient", request.cashReceived());
         item.status = PickupItemStatus.PICKED_UP;
     }
 

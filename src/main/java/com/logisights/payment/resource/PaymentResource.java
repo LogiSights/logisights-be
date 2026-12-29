@@ -1,5 +1,6 @@
 package com.logisights.payment.resource;
 
+import com.logisights.payment.dto.CollectRequest;
 import com.logisights.common.CurrentUser;
 import com.logisights.payment.dto.MpesaCallbackPayload;
 import com.logisights.payment.dto.PaymentDto;
@@ -38,11 +39,19 @@ public class PaymentResource {
         return mpesaService.initiateStkPush(currentUser.id(), request);
     }
 
+    /** For the driver or agent handing the parcel over. */
+    @POST
+    @Path("/collect")
+    @RolesAllowed({"DRIVER", "PICKUP"})
+    public PaymentDto collect(@Valid CollectRequest request) {
+        return mpesaService.collect(currentUser.id(), request);
+    }
+
     @GET
     @Path("/{id}")
-    @RolesAllowed("SENDER")
+    @RolesAllowed({"SENDER", "DRIVER", "PICKUP"})
     public PaymentDto get(@PathParam("id") UUID id) {
-        return mpesaService.getForSender(id, currentUser.id());
+        return mpesaService.getForRequester(id, currentUser.id());
     }
 
     /**

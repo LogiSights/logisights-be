@@ -1,5 +1,9 @@
 package com.logisights.parcel.service;
 
+import com.logisights.payment.repository.PaymentRepository;
+import com.logisights.common.Money;
+import com.logisights.common.FeePayer;
+import com.logisights.cash.CashService;
 import com.logisights.auth.entity.UserEntity;
 import com.logisights.auth.repository.UserRepository;
 import com.logisights.common.ApiException;
@@ -77,6 +81,12 @@ public class ParcelService {
     @Inject
     DispatchService dispatchService;
 
+    @Inject
+    CashService cashService;
+
+    @Inject
+    PaymentRepository paymentRepository;
+
     @ConfigProperty(name = "driver.earnings-per-delivery-kes")
     BigDecimal earningsPerDelivery;
 
@@ -112,11 +122,16 @@ public class ParcelService {
         parcel.parcelType = request.parcelType();
         parcel.pickupPointId = request.pickupPointId();
         parcel.costKes = pricingService.computeCost(request.originCity(), request.city(), request.weightKg());
+        parcel.feePayer = request.feePayer() == null ? FeePayer.SENDER : request.feePayer();
+        parcel.goodsAmountKes = request.goodsAmountKes() == null ? BigDecimal.ZERO : request.goodsAmountKes();
         parcel.status = ParcelStatus.PENDING;
         parcel.deliveryPin = DeliveryPin.generate();
         parcelRepository.persist(parcel);
         recordHistory(parcel, senderId, "Parcel booked");
         predictionService.checkForAnomalies(parcel);
+        if (parcel.feePayer == FeePayer.RECIPIENT) {
+            makeReady(parcel);
+        }
 
         UserEntity sender = userRepository.findById(senderId);
         if (sender != null) {
@@ -199,7 +214,7 @@ public class ParcelService {
             throw ApiException.conflict("This parcel goes to a pickup point, which hands it to the recipient");
         }
         if (request.status() == ParcelStatus.DELIVERED) {
-            return ParcelDto.from(deliver(parcel, driverId, request.pin(), request.note()));
+            return ParcelDto.from(deliver(parcel, driverId, request.pin(), request.note(), request.cashReceived()));
         }
         return ParcelDto.from(changeStatus(parcel, driverId, request.status(), request.note()));
     }
@@ -209,23 +224,68 @@ public class ParcelService {
         if (request.status() == ParcelStatus.DELIVERED && (request.note() == null || request.note().isBlank())) {
             throw ApiException.badRequest("Say why you are marking this delivered without the PIN");
         }
-        return ParcelDto.from(changeStatus(lock(parcelId), adminId, request.status(), request.note()));
+        ParcelEntity parcel = lock(parcelId);
+        if (request.status() == ParcelStatus.DELIVERED && request.cashReceived()) {
+            requireNext(parcel, ParcelStatus.DELIVERED);
+            takeCash(parcel, whoHandsOver(parcel), adminId);
+        }
+        return ParcelDto.from(changeStatus(parcel, adminId, request.status(), request.note()));
     }
 
     /**
      * Completes a locked parcel once the recipient's PIN checks out. Transactions that call
      * this need dontRollbackOn = PinException.class, so that wrong tries are counted.
      */
-    public ParcelEntity deliver(ParcelEntity parcel, UUID actorId, String pin, String note) {
+    public ParcelEntity deliver(ParcelEntity parcel, UUID actorId, String pin, String note, boolean cashReceived) {
         requireNext(parcel, ParcelStatus.DELIVERED);
+        // First, because a wrong PIN is saved too and must not leave cash recorded.
         DeliveryPin.verify(parcel, pin, Instant.now());
+        if (cashReceived) {
+            takeCash(parcel, actorId, actorId);
+        }
         return changeStatus(parcel, actorId, ParcelStatus.DELIVERED, note);
+    }
+
+    private void takeCash(ParcelEntity parcel, UUID holderId, UUID recordedBy) {
+        if (parcel.collectionKes().signum() == 0) {
+            return;
+        }
+        if (paymentRepository.isPromptWaiting(parcel.id)) {
+            throw ApiException.conflict("An M-Pesa prompt is still waiting on the phone. Try again when it has ended");
+        }
+        if (!collected(parcel, Money.ksh(parcel.collectionKes()) + " received in cash")) {
+            throw ApiException.conflict("This was already paid by M-Pesa. Give the cash back");
+        }
+        cashService.cashCollected(parcel, holderId, recordedBy);
+    }
+
+    private UUID whoHandsOver(ParcelEntity parcel) {
+        UUID holder = parcel.status == ParcelStatus.READY_FOR_PICKUP && parcel.pickupPointId != null
+                ? pickupPointRepository.findById(parcel.pickupPointId).staffUserId
+                : parcel.driverId;
+        if (holder == null) {
+            throw ApiException.conflict("Nobody is assigned who could have taken the cash");
+        }
+        return holder;
+    }
+
+    /** Records that the recipient paid. Returns false when they had paid already. */
+    public boolean collected(ParcelEntity parcel, String note) {
+        if (parcel.collectedAt != null) {
+            return false;
+        }
+        parcel.collectedAt = Instant.now();
+        if (parcel.feePayer == FeePayer.RECIPIENT) {
+            parcel.paidAt = parcel.collectedAt;
+        }
+        recordHistory(parcel, null, note);
+        return true;
     }
 
     /** Moves a locked parcel to its next status. Callers decide first whether this person may do it. */
     public ParcelEntity changeStatus(ParcelEntity parcel, UUID actorId, ParcelStatus next, String note) {
         requireNext(parcel, next);
-        if (next == ParcelStatus.COLLECTED && parcel.paidAt == null) {
+        if (next == ParcelStatus.COLLECTED && parcel.readyAt == null) {
             throw ApiException.conflict("This parcel has not been paid for");
         }
         if (next == ParcelStatus.COLLECTED && parcel.driverId == null) {
@@ -233,6 +293,9 @@ public class ParcelService {
         }
         if (next == ParcelStatus.ARRIVED && !parcel.needsTakeover()) {
             throw ApiException.conflict("Only a parcel that changes drivers in another city is marked arrived");
+        }
+        if (next == ParcelStatus.DELIVERED && parcel.owesOnDelivery()) {
+            throw ApiException.conflict("Collect " + Money.ksh(parcel.toCollectKes()) + " from the recipient first");
         }
         if (next == ParcelStatus.FAILED && (note == null || note.isBlank())) {
             throw ApiException.badRequest("Give a reason when a delivery fails");
@@ -247,6 +310,9 @@ public class ParcelService {
         }
         if (next == ParcelStatus.DELIVERED && parcel.driverId != null) {
             payForDelivery(parcel);
+        }
+        if (next == ParcelStatus.DELIVERED && parcel.goodsAmountKes.signum() > 0) {
+            cashService.goodsSold(parcel, actorId);
         }
         notifySenderOfStatusChange(parcel, note);
         inboxService.statusChanged(parcel, note);
@@ -283,7 +349,7 @@ public class ParcelService {
         if (parcel.status != ParcelStatus.PENDING) {
             throw ApiException.conflict("A driver already has this parcel");
         }
-        if (parcel.paidAt == null) {
+        if (parcel.readyAt == null) {
             throw ApiException.conflict("This parcel has not been paid for");
         }
 
@@ -302,9 +368,15 @@ public class ParcelService {
         recordHistory(parcel, null, note);
         inboxService.paid(parcel);
         recipientNotifier.onTheWay(parcel);
-        predictionService.estimateDelivery(parcel, parcel.paidAt);
-        dispatchService.assignSoon();
+        makeReady(parcel);
         return true;
+    }
+
+    /** From now on a driver may collect it. */
+    private void makeReady(ParcelEntity parcel) {
+        parcel.readyAt = Instant.now();
+        predictionService.estimateDelivery(parcel, parcel.readyAt);
+        dispatchService.assignSoon();
     }
 
     private ParcelEntity lock(UUID parcelId) {
@@ -340,6 +412,12 @@ public class ParcelService {
 
     private void notifyRecipientOfStatusChange(ParcelEntity parcel) {
         switch (parcel.status) {
+            case COLLECTED -> {
+                // Booking cost nothing, so they first hear from us once we really have a parcel for them.
+                if (parcel.feePayer == FeePayer.RECIPIENT) {
+                    recipientNotifier.onTheWay(parcel);
+                }
+            }
             case OUT_FOR_DELIVERY -> {
                 // On its way to a pickup point there is nothing for the recipient to do yet.
                 if (parcel.pickupPointId == null) {

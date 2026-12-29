@@ -1,5 +1,8 @@
 package com.logisights.parcel.repository;
 
+import java.util.stream.Collectors;
+import java.math.BigDecimal;
+import com.logisights.common.FeePayer;
 import java.util.Map;
 import java.util.HashMap;
 import java.time.Instant;
@@ -22,7 +25,7 @@ import java.util.UUID;
 @ApplicationScoped
 public class ParcelRepository implements PanacheRepositoryBase<ParcelEntity, UUID> {
 
-    private static final String WAITS_FOR_COLLECTION = "(status = PENDING and driverId is null and paidAt is not null)";
+    private static final String WAITS_FOR_COLLECTION = "(status = PENDING and driverId is null and readyAt is not null)";
     private static final String WAITS_FOR_TAKEOVER =
             "(status = ARRIVED and nextDriverId is null and handedOverAt is null)";
     private static final String NEEDS_DRIVER = "(" + WAITS_FOR_COLLECTION + " or " + WAITS_FOR_TAKEOVER + ")";
@@ -91,10 +94,22 @@ public class ParcelRepository implements PanacheRepositoryBase<ParcelEntity, UUI
     public List<UUID> waitingForDriver(ParcelCity driverCity, int limit) {
         return getEntityManager().createQuery("select id from ParcelEntity where (originCity = :city and "
                         + WAITS_FOR_COLLECTION + ") or (city = :city and " + WAITS_FOR_TAKEOVER + ") "
-                        + "order by coalesce(paidAt, createdAt)", UUID.class)
+                        + "order by coalesce(readyAt, createdAt)", UUID.class)
                 .setParameter("city", driverCity)
                 .setMaxResults(limit)
                 .getResultList();
+    }
+
+    /** What each driver will be paid at the door for parcels they already have or should take over. */
+    public Map<UUID, BigDecimal> toCollectByDriver() {
+        // A driver who only brings a parcel to another city does not collect anything.
+        return list("collectedAt is null and (goodsAmountKes > 0 or feePayer = ?1) and driverId is not null "
+                        + "and pickupPointId is null and status not in ?2 "
+                        + "and (originCity = city or handedOverAt is not null or nextDriverId is not null)",
+                FeePayer.RECIPIENT, List.of(ParcelStatus.DELIVERED, ParcelStatus.FAILED)).stream()
+                .collect(Collectors.groupingBy(
+                        parcel -> parcel.nextDriverId == null ? parcel.driverId : parcel.nextDriverId,
+                        Collectors.reducing(BigDecimal.ZERO, ParcelEntity::toCollectKes, BigDecimal::add)));
     }
 
     public long countWaitingForDriver() {

@@ -24,12 +24,12 @@ public class DeliveryExport {
                    p.pickup_point_id is not null,
                    (select count(*) from parcels o where o.sender_id = p.sender_id
                       and o.created_at > p.created_at - interval '24 hours' and o.created_at <= p.created_at),
-                   p.paid_at,
+                   p.ready_at,
                    (select min(h.created_at) from parcel_status_history h where h.parcel_id = p.id
                       and h.status in ('READY_FOR_PICKUP', 'DELIVERED'))
             from parcels p
-            where p.status = 'DELIVERED' and p.paid_at is not null
-            order by p.paid_at
+            where p.status = 'DELIVERED' and p.ready_at is not null
+            order by p.ready_at
             """;
 
     @Inject

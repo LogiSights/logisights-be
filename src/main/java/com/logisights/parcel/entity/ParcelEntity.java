@@ -1,5 +1,6 @@
 package com.logisights.parcel.entity;
 
+import com.logisights.common.FeePayer;
 import com.logisights.common.ParcelCity;
 import com.logisights.common.ParcelStatus;
 import io.quarkus.hibernate.orm.panache.PanacheEntityBase;
@@ -66,6 +67,22 @@ public class ParcelEntity extends PanacheEntityBase {
     @Column(name = "cost_kes")
     public BigDecimal costKes;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "fee_payer")
+    public FeePayer feePayer = FeePayer.SENDER;
+
+    /** What the recipient pays for the goods, which we pass on to the sender. */
+    @Column(name = "goods_amount_kes")
+    public BigDecimal goodsAmountKes = BigDecimal.ZERO;
+
+    /** When the recipient paid what they owe on delivery. */
+    @Column(name = "collected_at")
+    public Instant collectedAt;
+
+    /** When a driver may collect it: once the sender has paid, or at booking when the recipient pays. */
+    @Column(name = "ready_at")
+    public Instant readyAt;
+
     /** When the delivery fee was confirmed, or null while it is still owed. */
     @Column(name = "paid_at")
     public Instant paidAt;
@@ -120,10 +137,24 @@ public class ParcelEntity extends PanacheEntityBase {
         return isBetweenCities() && pickupPointId == null && handedOverAt == null;
     }
 
-    /** Paid and not given to anyone yet, or arrived in another city with nobody chosen to take it over. */
+    /** Everything the recipient pays on delivery, whether or not they have paid it yet. */
+    public BigDecimal collectionKes() {
+        return feePayer == FeePayer.RECIPIENT ? goodsAmountKes.add(costKes) : goodsAmountKes;
+    }
+
+    /** What the recipient still has to pay. */
+    public BigDecimal toCollectKes() {
+        return collectedAt == null ? collectionKes() : BigDecimal.ZERO;
+    }
+
+    public boolean owesOnDelivery() {
+        return toCollectKes().signum() > 0;
+    }
+
+    /** Ready and not given to anyone yet, or arrived in another city with nobody chosen to take it over. */
     public boolean waitsForDriver() {
         return switch (status) {
-            case PENDING -> paidAt != null && driverId == null;
+            case PENDING -> readyAt != null && driverId == null;
             case ARRIVED -> needsTakeover() && nextDriverId == null;
             default -> false;
         };

@@ -1,5 +1,6 @@
 package com.logisights.driver.service;
 
+import com.logisights.cash.CashService;
 import com.logisights.auth.repository.UserRepository;
 import com.logisights.common.ApiException;
 import com.logisights.dispatch.DispatchService;
@@ -28,6 +29,9 @@ public class DriverService {
     @Inject
     DispatchService dispatchService;
 
+    @Inject
+    CashService cashService;
+
     public DriverEarningsSummaryDto earningsSummary(UUID driverId) {
         var earnings = driverEarningsRepository.findByDriver(driverId);
         var total = driverEarningsRepository.totalForDriver(driverId);
@@ -37,7 +41,8 @@ public class DriverService {
         long deliveredToday = earnings.stream().filter(e -> !e.createdAt.isBefore(today))
                 .map(e -> e.parcelId).distinct().count();
         boolean available = userRepository.findByIdOptional(driverId).map(user -> user.available).orElse(false);
-        return new DriverEarningsSummaryDto(driverId, available, total, completed, deliveredToday);
+        return new DriverEarningsSummaryDto(driverId, available, total, completed, deliveredToday,
+                cashService.heldBy(driverId));
     }
 
     @Transactional

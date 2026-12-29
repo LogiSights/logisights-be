@@ -8,6 +8,8 @@ public record RecordActivityRequest(
         @NotBlank String trackingId,
         @NotNull PickupActivityAction action,
         /* Required to hand a parcel over. */
-        String pin
+        String pin,
+        /* The recipient paid what they owe in cash. */
+        boolean cashReceived
 ) {
 }

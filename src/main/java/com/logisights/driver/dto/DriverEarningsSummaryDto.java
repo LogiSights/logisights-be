@@ -8,6 +8,7 @@ public record DriverEarningsSummaryDto(
         boolean available,
         BigDecimal totalEarningsKes,
         long completedDeliveries,
-        long deliveredToday
+        long deliveredToday,
+        BigDecimal cashHeldKes
 ) {
 }

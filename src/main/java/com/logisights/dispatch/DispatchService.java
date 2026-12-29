@@ -1,5 +1,8 @@
 package com.logisights.dispatch;
 
+import java.util.HashMap;
+import java.math.BigDecimal;
+import com.logisights.cash.CashService;
 import com.logisights.auth.entity.UserEntity;
 import com.logisights.auth.repository.UserRepository;
 import com.logisights.common.AfterCommit;
@@ -26,7 +29,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Gives parcels to drivers: paid ones to collect, and ones from another city to take over on arrival.
+ * Gives parcels to drivers: ready ones to collect, and ones from another city to take over on arrival.
  * A driver qualifies when they are online, work in the city where the parcel is and have room. The one with
  * the fewest open parcels gets it, and between equals the one who has waited longest since their last parcel.
  */
@@ -53,8 +56,14 @@ public class DispatchService {
     @Inject
     AfterCommit afterCommit;
 
+    @Inject
+    CashService cashService;
+
     @ConfigProperty(name = "dispatch.max-open-parcels", defaultValue = "10")
     int maxOpenParcels;
+
+    @ConfigProperty(name = "cod.cash-limit-kes", defaultValue = "20000")
+    BigDecimal cashLimit;
 
     @ConfigProperty(name = "dispatch.collect-within", defaultValue = "2h")
     Duration collectWithin;
@@ -156,7 +165,8 @@ public class DispatchService {
         }
         Optional<UserEntity> driver = nextDriver(parcel.status == ParcelStatus.PENDING ? parcel.originCity : parcel.city, parcel);
         driver.ifPresent(found -> give(parcel, found, true));
-        return driver.isPresent();
+        // A cash parcel can be too much for everyone here while the next parcel is fine.
+        return driver.isPresent() || parcel.owesOnDelivery();
     }
 
     private Optional<UserEntity> nextDriver(ParcelCity city, ParcelEntity parcel) {
@@ -167,12 +177,32 @@ public class DispatchService {
         // Counted only now that the drivers are locked, so the numbers cannot change under us.
         Map<UUID, Long> open = parcelRepository.countOpenByDriver();
         Map<UUID, Instant> lastAssigned = parcelRepository.lastAssignedByDriver();
+        Map<UUID, BigDecimal> cash = collectsOnDelivery(parcel) ? cashByDriver() : Map.of();
         return online.stream()
                 // The driver who brought it needs a colleague, not a message to themselves.
                 .filter(driver -> !driver.id.equals(parcel.driverId))
                 .filter(driver -> open.getOrDefault(driver.id, 0L) < maxOpenParcels)
+                .filter(driver -> hasRoomForCash(cash.getOrDefault(driver.id, BigDecimal.ZERO), parcel))
                 .min(Comparator.comparing((UserEntity driver) -> open.getOrDefault(driver.id, 0L))
                         .thenComparing(driver -> lastAssigned.getOrDefault(driver.id, Instant.EPOCH)));
+    }
+
+    /** Whether the driver being chosen now is the one the recipient will pay. */
+    private static boolean collectsOnDelivery(ParcelEntity parcel) {
+        return parcel.owesOnDelivery() && parcel.pickupPointId == null
+                && (!parcel.isBetweenCities() || parcel.status == ParcelStatus.ARRIVED);
+    }
+
+    /** Cash drivers have on them, plus what they will be paid for parcels they already have. */
+    private Map<UUID, BigDecimal> cashByDriver() {
+        Map<UUID, BigDecimal> cash = new HashMap<>(cashService.heldByUser());
+        parcelRepository.toCollectByDriver().forEach((driver, amount) -> cash.merge(driver, amount, BigDecimal::add));
+        return cash;
+    }
+
+    /** One parcel over the limit is fine for a driver without other cash, or nobody could ever take it. */
+    private boolean hasRoomForCash(BigDecimal cash, ParcelEntity parcel) {
+        return cash.signum() == 0 || cash.add(parcel.toCollectKes()).compareTo(cashLimit) <= 0;
     }
 
     private DispatchSettingsEntity settings() {

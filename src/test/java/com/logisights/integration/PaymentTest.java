@@ -41,6 +41,7 @@ class PaymentTest extends ApiTestSupport {
         return QuarkusTransaction.requiringNew().call(() -> {
             PaymentEntity payment = new PaymentEntity();
             payment.parcelId = UUID.fromString(booking.id());
+            payment.requestedBy = sender.id();
             payment.phone = "254712345678";
             payment.amountKes = new BigDecimal("300.00");
             payment.providerReference = "ws_CO_" + UUID.randomUUID();
