@@ -16,19 +16,21 @@ public record ParcelDto(
         String recipientPhone,
         String recipientEmail,
         String destinationAddress,
+        ParcelCity originCity,
         ParcelCity city,
         BigDecimal weightKg,
         String parcelType,
         UUID pickupPointId,
         ParcelStatus status,
         BigDecimal costKes,
+        boolean paid,
         UUID driverId,
         Instant createdAt,
         Instant updatedAt
 ) {
     public static ParcelDto from(ParcelEntity e) {
         return new ParcelDto(e.id, e.trackingId, e.senderId, e.recipientName, e.recipientPhone, e.recipientEmail,
-                e.destinationAddress, e.city, e.weightKg, e.parcelType, e.pickupPointId,
-                e.status, e.costKes, e.driverId, e.createdAt, e.updatedAt);
+                e.destinationAddress, e.originCity, e.city, e.weightKg, e.parcelType, e.pickupPointId,
+                e.status, e.costKes, e.paidAt != null, e.driverId, e.createdAt, e.updatedAt);
     }
 }

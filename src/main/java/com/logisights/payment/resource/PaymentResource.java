@@ -1,5 +1,6 @@
 package com.logisights.payment.resource;
 
+import com.logisights.common.CurrentUser;
 import com.logisights.payment.dto.MpesaCallbackPayload;
 import com.logisights.payment.dto.PaymentDto;
 import com.logisights.payment.dto.StkPushInitiateRequest;
@@ -8,10 +9,14 @@ import jakarta.annotation.security.PermitAll;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
-import jakarta.ws.rs.*;
+import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-import org.eclipse.microprofile.jwt.JsonWebToken;
 
 import java.util.UUID;
 
@@ -24,25 +29,34 @@ public class PaymentResource {
     MpesaService mpesaService;
 
     @Inject
-    JsonWebToken jwt;
+    CurrentUser currentUser;
 
     @POST
     @Path("/stk-push")
     @RolesAllowed("SENDER")
     public PaymentDto initiate(@Valid StkPushInitiateRequest request) {
-        return mpesaService.initiateStkPush(UUID.fromString(jwt.getSubject()), request);
+        return mpesaService.initiateStkPush(currentUser.id(), request);
+    }
+
+    @GET
+    @Path("/{id}")
+    @RolesAllowed("SENDER")
+    public PaymentDto get(@PathParam("id") UUID id) {
+        return mpesaService.getForSender(id, currentUser.id());
     }
 
     /**
-     * Public webhook Safaricom calls back on. Not JWT-protected — Daraja can't send a
-     * bearer token — so this endpoint must stay narrow: it cross-checks the callback
-     * amount against the payment we already created (see MpesaService.callbackAmountMatches),
-     * and must additionally sit behind an IP allowlist / mTLS at the ingress in production.
+     * Public webhook Safaricom calls back on. Daraja cannot send a bearer token, so the
+     * secret in the path, known only to us and Safaricom, is what proves the caller.
+     * Put it behind an IP allowlist at the ingress in production as well.
      */
     @POST
-    @Path("/callback")
+    @Path("/callback/{secret}")
     @PermitAll
-    public Response callback(MpesaCallbackPayload payload) {
+    public Response callback(@PathParam("secret") String secret, MpesaCallbackPayload payload) {
+        if (!mpesaService.isCallbackSecret(secret)) {
+            return Response.status(Response.Status.NOT_FOUND).build();
+        }
         mpesaService.handleCallback(payload);
         return Response.ok().build();
     }

@@ -1,5 +1,6 @@
 package com.logisights.payment.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.logisights.auth.entity.UserEntity;
 import com.logisights.auth.repository.UserRepository;
@@ -7,33 +8,38 @@ import com.logisights.common.ApiException;
 import com.logisights.common.ParcelStatus;
 import com.logisights.common.PaymentStatus;
 import com.logisights.notification.MailSender;
-import com.logisights.parcel.dto.UpdateStatusRequest;
 import com.logisights.parcel.entity.ParcelEntity;
 import com.logisights.parcel.repository.ParcelRepository;
 import com.logisights.parcel.service.ParcelService;
-import com.logisights.payment.client.DarajaApi;
-import com.logisights.payment.dto.*;
+import com.logisights.payment.dto.MpesaCallbackPayload;
+import com.logisights.payment.dto.PaymentDto;
+import com.logisights.payment.dto.StkPushInitiateRequest;
 import com.logisights.payment.entity.PaymentEntity;
+import com.logisights.payment.gateway.MpesaGateway;
+import com.logisights.payment.gateway.StkPush;
 import com.logisights.payment.repository.PaymentRepository;
 import io.quarkus.logging.Log;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
-import org.eclipse.microprofile.rest.client.inject.RestClient;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.Base64;
+import java.security.MessageDigest;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.UUID;
 
 @ApplicationScoped
 public class MpesaService {
 
-    private static final DateTimeFormatter TIMESTAMP_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    /** How long a prompt stays on the customer's phone before it is worth sending another. */
+    private static final Duration PROMPT_LIFETIME = Duration.ofSeconds(90);
 
-    @RestClient
-    DarajaApi darajaApi;
+    @Inject
+    Instance<MpesaGateway> gateway;
 
     @Inject
     PaymentRepository paymentRepository;
@@ -53,121 +59,107 @@ public class MpesaService {
     @Inject
     ObjectMapper objectMapper;
 
-    @ConfigProperty(name = "mpesa.consumer-key")
-    String consumerKey;
-
-    @ConfigProperty(name = "mpesa.consumer-secret")
-    String consumerSecret;
-
-    @ConfigProperty(name = "mpesa.shortcode")
-    String shortcode;
-
-    @ConfigProperty(name = "mpesa.passkey")
-    String passkey;
-
-    @ConfigProperty(name = "mpesa.callback-url")
-    String callbackUrl;
+    @ConfigProperty(name = "mpesa.callback-secret")
+    String callbackSecret;
 
     @Transactional
-    public PaymentDto initiateStkPush(java.util.UUID senderId, StkPushInitiateRequest request) {
-        ParcelEntity parcel = parcelRepository.findByIdOptional(request.parcelId())
+    public PaymentDto initiateStkPush(UUID senderId, StkPushInitiateRequest request) {
+        ParcelEntity parcel = parcelRepository.lockById(request.parcelId())
+                .filter(p -> p.senderId.equals(senderId))
                 .orElseThrow(() -> ApiException.notFound("Parcel not found"));
-
-        if (!parcel.senderId.equals(senderId)) {
-            throw ApiException.forbidden("You do not own this parcel");
+        if (parcel.paidAt != null) {
+            throw ApiException.conflict("This parcel is already paid for");
         }
-
-        String timestamp = LocalDateTime.now().format(TIMESTAMP_FORMAT);
-        String password = Base64.getEncoder().encodeToString(
-                (shortcode + passkey + timestamp).getBytes(StandardCharsets.UTF_8));
-
-        String accessToken = fetchAccessToken();
-
-        var darajaRequest = new DarajaStkPushRequest(
-                shortcode,
-                password,
-                timestamp,
-                "CustomerPayBillOnline",
-                parcel.costKes.toBigInteger().toString(),
-                request.phone(),
-                shortcode,
-                request.phone(),
-                callbackUrl,
-                parcel.trackingId,
-                "Logisights delivery payment"
-        );
-
-        DarajaStkPushResponse response = darajaApi.stkPush("Bearer " + accessToken, darajaRequest);
+        if (parcel.status != ParcelStatus.PENDING) {
+            throw ApiException.conflict("This booking was cancelled");
+        }
+        if (paymentRepository.hasPendingSince(parcel.id, Instant.now().minus(PROMPT_LIFETIME))) {
+            throw ApiException.conflict("A payment prompt is already waiting on the phone");
+        }
 
         PaymentEntity payment = new PaymentEntity();
         payment.parcelId = parcel.id;
-        payment.providerReference = response.CheckoutRequestID();
         payment.phone = request.phone();
         payment.amountKes = parcel.costKes;
-        payment.status = PaymentStatus.PENDING;
+        payment.providerReference = gateway.get().request(
+                new StkPush(request.phone(), parcel.costKes.longValueExact(), parcel.trackingId));
         paymentRepository.persist(payment);
-
         return PaymentDto.from(payment);
+    }
+
+    public PaymentDto getForSender(UUID paymentId, UUID senderId) {
+        return paymentRepository.findByIdOptional(paymentId)
+                .filter(payment -> parcelRepository.findByIdOptional(payment.parcelId)
+                        .map(parcel -> parcel.senderId.equals(senderId))
+                        .orElse(false))
+                .map(PaymentDto::from)
+                .orElseThrow(() -> ApiException.notFound("Payment not found"));
+    }
+
+    public boolean isCallbackSecret(String candidate) {
+        return MessageDigest.isEqual(candidate.getBytes(StandardCharsets.UTF_8),
+                callbackSecret.getBytes(StandardCharsets.UTF_8));
     }
 
     @Transactional
     public void handleCallback(MpesaCallbackPayload payload) {
-        var stkCallback = payload.Body().stkCallback();
-        String reference = stkCallback.CheckoutRequestID();
-
-        PaymentEntity payment = paymentRepository.findByProviderReference(reference)
-                .orElse(null);
+        if (payload == null || payload.Body() == null || payload.Body().stkCallback() == null) {
+            Log.warn("Ignored an M-Pesa callback with no result in it");
+            return;
+        }
+        var result = payload.Body().stkCallback();
+        PaymentEntity payment = paymentRepository.lockByProviderReference(result.CheckoutRequestID()).orElse(null);
         if (payment == null) {
-            Log.warn("M-Pesa callback for unknown CheckoutRequestID: " + reference);
+            Log.warn("M-Pesa callback for unknown CheckoutRequestID: " + result.CheckoutRequestID());
+            return;
+        }
+        if (payment.status != PaymentStatus.PENDING) {
+            Log.info("Ignored a repeated M-Pesa callback for payment " + payment.id);
             return;
         }
 
-        try {
-            payment.rawCallback = objectMapper.writeValueAsString(payload);
-        } catch (Exception e) {
-            Log.error("Failed to serialize M-Pesa callback payload", e);
-        }
-
-        boolean success = stkCallback.ResultCode() == 0 && callbackAmountMatches(stkCallback, payment);
+        payment.rawCallback = toJson(payload);
+        boolean success = result.ResultCode() == 0 && amountMatches(result, payment);
         payment.status = success ? PaymentStatus.SUCCESS : PaymentStatus.FAILED;
 
-        ParcelEntity parcel = parcelRepository.findByIdOptional(payment.parcelId).orElse(null);
-        UserEntity sender = parcel != null ? userRepository.findById(parcel.senderId) : null;
-
+        ParcelEntity parcel = parcelRepository.lockById(payment.parcelId)
+                .orElseThrow(() -> new IllegalStateException("Payment " + payment.id + " has no parcel"));
+        UserEntity sender = userRepository.findById(parcel.senderId);
         if (success) {
-            parcelService.updateStatus(payment.parcelId, null,
-                    new UpdateStatusRequest(ParcelStatus.IN_TRANSIT, "Payment confirmed via M-Pesa"));
-            if (sender != null && parcel != null) {
-                mailSender.sendPaymentConfirmation(sender.email, sender.name, parcel.trackingId, payment.amountKes);
+            if (!parcelService.markPaid(parcel, "Payment confirmed via M-Pesa")) {
+                Log.error("Parcel " + parcel.trackingId + " was paid twice, refund payment " + payment.id);
             }
-        } else if (sender != null && parcel != null) {
+            mailSender.sendPaymentConfirmation(sender.email, sender.name, parcel.trackingId, payment.amountKes);
+        } else {
             mailSender.sendPaymentFailed(sender.email, sender.name, parcel.trackingId);
         }
     }
 
-    private boolean callbackAmountMatches(MpesaCallbackPayload.StkCallback stkCallback, PaymentEntity payment) {
-        if (stkCallback.CallbackMetadata() == null) {
+    private boolean amountMatches(MpesaCallbackPayload.StkCallback result, PaymentEntity payment) {
+        if (result.CallbackMetadata() == null) {
             return false;
         }
-        return stkCallback.CallbackMetadata().Item().stream()
-                .filter(item -> "Amount".equals(item.Name()))
+        return result.CallbackMetadata().Item().stream()
+                .filter(item -> "Amount".equals(item.Name()) && item.Value() != null)
                 .findFirst()
                 .map(item -> {
-                    java.math.BigDecimal callbackAmount = new java.math.BigDecimal(item.Value().toString());
-                    boolean matches = callbackAmount.compareTo(payment.amountKes) == 0;
+                    BigDecimal paid = new BigDecimal(item.Value().toString());
+                    boolean matches = paid.compareTo(payment.amountKes) == 0;
                     if (!matches) {
-                        Log.warn("M-Pesa callback amount " + callbackAmount + " does not match expected "
-                                + payment.amountKes + " for payment " + payment.id);
+                        Log.error("M-Pesa reported " + paid + " but payment " + payment.id
+                                + " expected " + payment.amountKes);
                     }
                     return matches;
                 })
                 .orElse(false);
     }
 
-    private String fetchAccessToken() {
-        String credentials = Base64.getEncoder().encodeToString(
-                (consumerKey + ":" + consumerSecret).getBytes(StandardCharsets.UTF_8));
-        DarajaTokenResponse response = darajaApi.getAccessToken("client_credentials", "Basic " + credentials);
-        return response.accessToken();
+    private String toJson(MpesaCallbackPayload payload) {
+        try {
+            return objectMapper.writeValueAsString(payload);
+        } catch (JsonProcessingException e) {
+            Log.error("Failed to serialize M-Pesa callback payload", e);
+            return null;
+        }
     }
 }

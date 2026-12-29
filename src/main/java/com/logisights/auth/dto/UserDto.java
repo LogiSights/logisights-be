@@ -4,6 +4,7 @@ import com.logisights.auth.entity.UserEntity;
 import com.logisights.common.UserRole;
 import com.logisights.common.UserStatus;
 
+import java.time.Instant;
 import java.util.UUID;
 
 public record UserDto(
@@ -14,7 +15,8 @@ public record UserDto(
         UserRole role,
         UserStatus status,
         String avatarUrl,
-        boolean emailVerified
+        boolean emailVerified,
+        Instant createdAt
 ) {
     public static UserDto from(UserEntity entity) {
         return new UserDto(
@@ -25,7 +27,8 @@ public record UserDto(
                 entity.role,
                 entity.status,
                 entity.avatarUrl,
-                entity.emailVerifiedAt != null
+                entity.emailVerifiedAt != null,
+                entity.createdAt
         );
     }
 }

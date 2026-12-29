@@ -1,5 +1,13 @@
 package com.logisights.admin.resource;
 
+import com.logisights.admin.service.HealthService;
+import com.logisights.common.CurrentUser;
+import com.logisights.common.ParcelCity;
+import com.logisights.common.ParcelStatus;
+import com.logisights.parcel.dto.UpdateStatusRequest;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.PUT;
+import jakarta.ws.rs.core.Response;
 import com.logisights.admin.dto.*;
 import com.logisights.admin.service.AdminService;
 import com.logisights.auth.dto.UserDto;
@@ -26,10 +34,62 @@ public class AdminResource {
     @Inject
     ParcelService parcelService;
 
+    @Inject
+    HealthService healthService;
+
+    @Inject
+    CurrentUser currentUser;
+
     @PATCH
     @Path("/parcels/{id}/assign-driver")
     public ParcelDto assignDriver(@PathParam("id") UUID id, @Valid AssignDriverRequest request) {
         return parcelService.assignDriver(id, request.driverId());
+    }
+
+    @GET
+    @Path("/parcels")
+    public AdminParcelPageDto listParcels(@QueryParam("status") ParcelStatus status,
+                                          @QueryParam("city") ParcelCity city,
+                                          @QueryParam("needsDriver") @DefaultValue("false") boolean needsDriver,
+                                          @QueryParam("page") @DefaultValue("0") int page,
+                                          @QueryParam("size") @DefaultValue("50") int size) {
+        return adminService.listParcels(status, city, needsDriver, page, size);
+    }
+
+    @PATCH
+    @Path("/parcels/{id}/status")
+    public ParcelDto updateParcelStatus(@PathParam("id") UUID id, @Valid UpdateStatusRequest request) {
+        return parcelService.updateByAdmin(id, currentUser.id(), request);
+    }
+
+    @GET
+    @Path("/drivers")
+    public List<AdminDriverDto> listDrivers() {
+        return adminService.listDrivers();
+    }
+
+    @GET
+    @Path("/pickup-points")
+    public List<AdminPickupPointDto> listPickupPoints() {
+        return adminService.listPickupPoints();
+    }
+
+    @POST
+    @Path("/pickup-points")
+    public Response createPickupPoint(@Valid SavePickupPointRequest request) {
+        return Response.status(Response.Status.CREATED).entity(adminService.createPickupPoint(request)).build();
+    }
+
+    @PUT
+    @Path("/pickup-points/{id}")
+    public AdminPickupPointDto updatePickupPoint(@PathParam("id") UUID id, @Valid SavePickupPointRequest request) {
+        return adminService.updatePickupPoint(id, request);
+    }
+
+    @GET
+    @Path("/health")
+    public List<ServiceHealthDto> health() {
+        return healthService.check();
     }
 
     @GET

@@ -10,7 +10,9 @@ import com.logisights.common.UserRole;
 import com.logisights.driver.entity.DriverEarningsEntity;
 import com.logisights.driver.repository.DriverEarningsRepository;
 import com.logisights.parcel.entity.ParcelEntity;
+import com.logisights.parcel.entity.ParcelStatusHistoryEntity;
 import com.logisights.parcel.repository.ParcelRepository;
+import com.logisights.parcel.repository.ParcelStatusHistoryRepository;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.http.ContentType;
@@ -43,6 +45,8 @@ class RealSchemaTest {
     @Inject
     ParcelRepository parcelRepository;
     @Inject
+    ParcelStatusHistoryRepository historyRepository;
+    @Inject
     DriverEarningsRepository driverEarningsRepository;
     @Inject
     JwtService jwtService;
@@ -67,7 +71,7 @@ class RealSchemaTest {
         given().contentType(ContentType.JSON).auth().oauth2(token)
                 .body("""
                         {"recipientName":"Bob","recipientPhone":"254700111222","destinationAddress":"Moi Ave",
-                         "city":"KISUMU","weightKg":2.25,"parcelType":"STANDARD"}
+                         "originCity":"NAIROBI","city":"KISUMU","weightKg":2.25,"parcelType":"STANDARD"}
                         """)
                 .post("/parcels").then().statusCode(201)
                 .body("trackingId", notNullValue())
@@ -84,12 +88,17 @@ class RealSchemaTest {
             parcel.recipientName = "Bob";
             parcel.recipientPhone = "254700111222";
             parcel.destinationAddress = "Moi Ave";
+            parcel.originCity = ParcelCity.NAIROBI;
             parcel.city = ParcelCity.MOMBASA;
             parcel.weightKg = BigDecimal.ONE;
             parcel.parcelType = "STANDARD";
             parcel.costKes = new BigDecimal("250.00");
             parcel.status = ParcelStatus.DELIVERED;
             parcelRepository.persist(parcel);
+            ParcelStatusHistoryEntity delivered = new ParcelStatusHistoryEntity();
+            delivered.parcelId = parcel.id;
+            delivered.status = ParcelStatus.DELIVERED;
+            historyRepository.persist(delivered);
         });
         String token = jwtService.issue(admin);
 

@@ -1,63 +1,59 @@
 package com.logisights.parcel.resource;
 
+import com.logisights.common.CurrentUser;
 import com.logisights.parcel.dto.BookParcelRequest;
 import com.logisights.parcel.dto.ParcelDto;
-import com.logisights.parcel.dto.UpdateStatusRequest;
+import com.logisights.parcel.dto.ParcelHistoryDto;
 import com.logisights.parcel.service.ParcelService;
+import io.quarkus.security.Authenticated;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
-import jakarta.ws.rs.*;
+import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-import org.eclipse.microprofile.jwt.JsonWebToken;
 
 import java.util.List;
-import java.util.UUID;
 
 @Path("/parcels")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
+@Authenticated
 public class ParcelResource {
 
     @Inject
     ParcelService parcelService;
 
     @Inject
-    JsonWebToken jwt;
+    CurrentUser currentUser;
 
     @POST
     @RolesAllowed("SENDER")
     public Response book(@Valid BookParcelRequest request) {
-        ParcelDto parcel = parcelService.book(currentUserId(), request);
+        ParcelDto parcel = parcelService.book(currentUser.id(), request);
         return Response.status(Response.Status.CREATED).entity(parcel).build();
-    }
-
-    @GET
-    @Path("/{trackingId}")
-    @RolesAllowed({"SENDER", "DRIVER", "PICKUP", "ADMIN"})
-    public ParcelDto getByTrackingId(@PathParam("trackingId") String trackingId) {
-        UUID requesterId = currentUserId();
-        boolean isSender = jwt.getGroups() != null && jwt.getGroups().contains("SENDER");
-        return isSender
-                ? parcelService.getByTrackingIdForSender(trackingId, requesterId)
-                : parcelService.getByTrackingId(trackingId);
     }
 
     @GET
     @RolesAllowed("SENDER")
     public List<ParcelDto> listMine() {
-        return parcelService.listForSender(currentUserId());
+        return parcelService.listForSender(currentUser.id());
     }
 
-    @PATCH
-    @Path("/{id}/status")
-    @RolesAllowed({"DRIVER", "PICKUP", "ADMIN"})
-    public ParcelDto updateStatus(@PathParam("id") UUID id, @Valid UpdateStatusRequest request) {
-        return parcelService.updateStatus(id, currentUserId(), request);
+    @GET
+    @Path("/{trackingId}")
+    public ParcelDto getByTrackingId(@PathParam("trackingId") String trackingId) {
+        return parcelService.getVisible(trackingId, currentUser.id(), currentUser.role());
     }
 
-    private UUID currentUserId() {
-        return UUID.fromString(jwt.getSubject());
+    @GET
+    @Path("/{trackingId}/history")
+    public List<ParcelHistoryDto> history(@PathParam("trackingId") String trackingId) {
+        return parcelService.history(trackingId, currentUser.id(), currentUser.role());
     }
 }

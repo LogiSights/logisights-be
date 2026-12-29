@@ -1,5 +1,13 @@
 package com.logisights.parcel.repository;
 
+import java.util.Map;
+import java.util.HashMap;
+import java.util.ArrayList;
+import io.quarkus.panache.common.Parameters;
+import io.quarkus.hibernate.orm.panache.PanacheQuery;
+import com.logisights.common.ParcelCity;
+import java.util.Collection;
+import jakarta.persistence.LockModeType;
 import com.logisights.common.ParcelStatus;
 import com.logisights.parcel.entity.ParcelEntity;
 import io.quarkus.hibernate.orm.panache.PanacheRepositoryBase;
@@ -25,11 +33,52 @@ public class ParcelRepository implements PanacheRepositoryBase<ParcelEntity, UUI
         return find("driverId", Sort.descending("createdAt"), driverId).list();
     }
 
-    public List<ParcelEntity> findByDriverAndStatus(UUID driverId, ParcelStatus status) {
-        return find("driverId = ?1 and status = ?2", Sort.descending("createdAt"), driverId, status).list();
-    }
-
     public boolean existsByTrackingId(String trackingId) {
         return count("trackingId", trackingId) > 0;
+    }
+
+    /** Locks the row, so two people cannot change the same parcel at once. */
+    public Optional<ParcelEntity> lockById(UUID id) {
+        return findByIdOptional(id, LockModeType.PESSIMISTIC_WRITE);
+    }
+
+    public Optional<ParcelEntity> lockByTrackingId(String trackingId) {
+        return find("trackingId", trackingId).withLock(LockModeType.PESSIMISTIC_WRITE).firstResultOptional();
+    }
+
+    public List<ParcelEntity> allById(Collection<UUID> ids) {
+        return ids.isEmpty() ? List.of() : list("id in ?1", ids);
+    }
+
+    /** Newest first. {@code needsDriver} keeps only paid parcels nobody has been assigned to. */
+    public PanacheQuery<ParcelEntity> search(ParcelStatus status, ParcelCity city, boolean needsDriver) {
+        List<String> conditions = new ArrayList<>();
+        Parameters parameters = new Parameters();
+        if (status != null) {
+            conditions.add("status = :status");
+            parameters.and("status", status);
+        }
+        if (city != null) {
+            conditions.add("city = :city");
+            parameters.and("city", city);
+        }
+        if (needsDriver) {
+            conditions.add("driverId is null and paidAt is not null and status = :pending");
+            parameters.and("pending", ParcelStatus.PENDING);
+        }
+        Sort newestFirst = Sort.descending("createdAt");
+        return conditions.isEmpty()
+                ? findAll(newestFirst)
+                : find(String.join(" and ", conditions), newestFirst, parameters);
+    }
+
+    public Map<UUID, Long> countOpenByDriver() {
+        Map<UUID, Long> counts = new HashMap<>();
+        getEntityManager().createQuery("select p.driverId, count(p) from ParcelEntity p "
+                        + "where p.driverId is not null and p.status not in (:closed) group by p.driverId", Object[].class)
+                .setParameter("closed", List.of(ParcelStatus.DELIVERED, ParcelStatus.FAILED))
+                .getResultList()
+                .forEach(row -> counts.put((UUID) row[0], (Long) row[1]));
+        return counts;
     }
 }

@@ -25,7 +25,9 @@ cd ../../..
 
 On an empty database, dev mode creates one account per role (`sender@`, `driver@`, `pickup@` and `admin@logisights.dev`, password `logisights-dev`) and a pickup point in each city. Without a `RESEND_API_KEY`, emails are written to the log instead of sent.
 
-`application.properties` is gitignored so real local secrets never get committed. `example.application.properties` is the tracked template with placeholder defaults; copy it before first run. Required env vars (see that file for defaults/fallbacks): `DB_USERNAME`, `DB_PASSWORD`, `DB_URL`, `RESEND_API_KEY`, `MAIL_FROM_ADDRESS`, `FRONTEND_BASE_URL`, `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_SHORTCODE`, `MPESA_PASSKEY`, `MPESA_CALLBACK_URL`, `CORS_ORIGINS`.
+M-Pesa is simulated in dev: every prompt is approved after three seconds, except for phone numbers ending in `0000`, which are declined. Set `MPESA_MODE=daraja` to use the Safaricom sandbox.
+
+`application.properties` is gitignored so real local secrets never get committed. `example.application.properties` is the tracked template with placeholder defaults; copy it before first run. Required env vars (see that file for defaults/fallbacks): `DB_USERNAME`, `DB_PASSWORD`, `DB_URL`, `RESEND_API_KEY`, `MAIL_FROM_ADDRESS`, `FRONTEND_BASE_URL`, `MPESA_MODE`, `MPESA_CALLBACK_SECRET`, `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_SHORTCODE`, `MPESA_PASSKEY`, `MPESA_CALLBACK_URL`, `CORS_ORIGINS`.
 
 Health check: `GET /q/health`. Flyway migration lives at `src/main/resources/db/migration/V1__init_schema.sql`. This is the schema of record; don't hand-edit tables outside a new migration.
 

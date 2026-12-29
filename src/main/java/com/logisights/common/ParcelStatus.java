@@ -1,5 +1,24 @@
 package com.logisights.common;
 
+import java.util.Set;
+
 public enum ParcelStatus {
-    PENDING, IN_TRANSIT, DELIVERED, FAILED
+    PENDING, COLLECTED, IN_TRANSIT, OUT_FOR_DELIVERY, READY_FOR_PICKUP, DELIVERED, FAILED;
+
+    /** The statuses a parcel may move to next. A delivered parcel is final; a failed one can be retried. */
+    public Set<ParcelStatus> next() {
+        return switch (this) {
+            case PENDING -> Set.of(COLLECTED, FAILED);
+            case COLLECTED -> Set.of(IN_TRANSIT, OUT_FOR_DELIVERY, READY_FOR_PICKUP, FAILED);
+            case IN_TRANSIT -> Set.of(OUT_FOR_DELIVERY, READY_FOR_PICKUP, FAILED);
+            case OUT_FOR_DELIVERY -> Set.of(DELIVERED, READY_FOR_PICKUP, FAILED);
+            case READY_FOR_PICKUP -> Set.of(DELIVERED, FAILED);
+            case FAILED -> Set.of(IN_TRANSIT, OUT_FOR_DELIVERY);
+            case DELIVERED -> Set.of();
+        };
+    }
+
+    public String label() {
+        return name().toLowerCase().replace('_', ' ');
+    }
 }
