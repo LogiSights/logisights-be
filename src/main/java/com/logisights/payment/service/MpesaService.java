@@ -89,9 +89,9 @@ public class MpesaService {
     /** Asks the recipient to pay by M-Pesa while the driver or agent is with them. */
     @Transactional
     public PaymentDto collect(UUID userId, CollectRequest request) {
-        ParcelEntity parcel = parcelRepository.lockById(request.parcelId())
+        ParcelEntity parcel = parcelRepository.lockByTrackingId(request.trackingId())
                 .filter(p -> isHandingOver(p, userId))
-                .orElseThrow(() -> ApiException.notFound("You have no parcel to hand over with this ID"));
+                .orElseThrow(() -> ApiException.notFound("You have no parcel to hand over with this tracking ID"));
         if (!parcel.owesOnDelivery()) {
             throw ApiException.conflict("There is nothing left to pay for this parcel");
         }

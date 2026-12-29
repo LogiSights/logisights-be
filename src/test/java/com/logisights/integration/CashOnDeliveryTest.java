@@ -70,7 +70,7 @@ class CashOnDeliveryTest extends ApiTestSupport {
 
     private ValidatableResponse askRecipient(Account by, Booking booking, String phone) {
         String number = phone == null ? "null" : "\"" + phone + "\"";
-        return as(by).body("{\"parcelId\":\"%s\",\"phone\":%s}".formatted(booking.id(), number))
+        return as(by).body("{\"trackingId\":\"%s\",\"phone\":%s}".formatted(booking.trackingId(), number))
                 .post("/payments/mpesa/collect").then();
     }
 
