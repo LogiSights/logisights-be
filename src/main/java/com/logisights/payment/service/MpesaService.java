@@ -8,6 +8,7 @@ import com.logisights.common.ApiException;
 import com.logisights.common.ParcelStatus;
 import com.logisights.common.PaymentStatus;
 import com.logisights.notification.MailSender;
+import com.logisights.notification.inbox.InboxService;
 import com.logisights.parcel.entity.ParcelEntity;
 import com.logisights.parcel.repository.ParcelRepository;
 import com.logisights.parcel.service.ParcelService;
@@ -52,6 +53,9 @@ public class MpesaService {
 
     @Inject
     UserRepository userRepository;
+
+    @Inject
+    InboxService inboxService;
 
     @Inject
     MailSender mailSender;
@@ -131,6 +135,7 @@ public class MpesaService {
             }
             mailSender.sendPaymentConfirmation(sender.email, sender.name, parcel.trackingId, payment.amountKes);
         } else {
+            inboxService.paymentFailed(parcel);
             mailSender.sendPaymentFailed(sender.email, sender.name, parcel.trackingId);
         }
     }

@@ -11,6 +11,7 @@ import com.logisights.common.ApiException;
 import com.logisights.common.UserRole;
 import com.logisights.common.UserStatus;
 import com.logisights.notification.MailSender;
+import com.logisights.notification.inbox.InboxService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -43,6 +44,9 @@ public class AuthService {
 
     @Inject
     MailSender mailSender;
+
+    @Inject
+    InboxService inboxService;
 
     @ConfigProperty(name = "app.frontend-base-url")
     String frontendBaseUrl;
@@ -78,6 +82,9 @@ public class AuthService {
         userRepository.persist(user);
 
         issueVerificationEmail(user);
+        if (user.status == UserStatus.PENDING) {
+            inboxService.accountToApprove(user);
+        }
         mailSender.sendAdminNewUserAlert(adminAlertEmail, user.name, user.email, user.role.name());
 
         return UserDto.from(user);

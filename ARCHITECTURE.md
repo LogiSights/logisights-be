@@ -113,6 +113,7 @@ Any status except `DELIVERED` can become `FAILED`, with a reason. The allowed mo
 - **Pickup agents are limited to their own points**, through `pickup_points.staff_user_id`. Drivers see only parcels assigned to them. Anything else answers 404, the same as a wrong tracking ID.
 - **A delivery needs the recipient's PIN.** Drivers and pickup agents must enter it, and five wrong tries lock it for 15 minutes. Only the sender can read it (`GET /parcels/{trackingId}/pin`), and it is sent to the recipient. It is never in a response staff can see. An admin can complete a delivery without it, with a reason that goes into the history.
 - **Recipients have no account**, so `GET /public/track/{trackingId}` is open to anyone. It returns status, cities and times only, and is limited per visitor address. The website passes on visitor addresses, which are believed only from `TRUSTED_PROXIES`.
+- **The inbox** (`notification/inbox`) is for people with an account. Each message is saved in the same transaction as the change it describes, links to the page about it, and is deleted after 90 days. `ACTION` means the person has something to do. Texts live in `InboxService`, so callers only say what happened.
 - **SMS sits behind `SmsSender`**, chosen by `sms.provider`. `log` is the default and sends nothing. `africastalking` needs an account, and the app refuses to start without one. Recipients are first contacted after payment, so an unpaid booking cannot be used to message strangers.
 - **Predictions are advice.** `intelligence` asks the prediction service in the background: an unusual booking check after booking, and a delivery estimate once the parcel is paid, because it cannot move before that. Calls stop after two seconds. Without an answer the parcel has no estimate and nothing else changes. Flags are for an admin to review and never hold a parcel up. Only parcel details go to the service, no names, contacts or addresses.
 - **Pricing is server-authoritative**: `parcel/service/PricingService.java` is the single place cost is computed (`base + per-kg x weight`), replacing the frontend's client-side calculation so a tampered client can't under-quote a delivery.
@@ -131,7 +132,7 @@ Each module follows `resource` (JAX-RS) then `service` (business logic, `@Transa
 | `dispatch` | `dispatch_settings` | Gives waiting parcels to drivers, and the switch for it. |
 | `pickup` | `pickup_points`, `pickup_inventory`, `pickup_activity_log` | Pickup-point inventory plus check-in/check-out log. |
 | `payment` | `payments` | M-Pesa STK push plus callback webhook. |
-| `notification` | (none) | Resend email client, Qute templates, SMS providers, and `RecipientNotifier` for messages to recipients. |
+| `notification` | `notifications` | Resend email client, Qute templates, SMS providers, and `RecipientNotifier` for messages to recipients. |
 | `intelligence` | `parcel_anomalies` | Prediction service client, flags for admins, and the export of finished deliveries for retraining. |
 | `tracking` | (none) | Public tracking lookup and its rate limit. |
 | `admin` | (none) | User management plus analytics endpoints. All stats are live SQL aggregates over the tables above (`admin/service/AdminService.java`), not separately stored. |

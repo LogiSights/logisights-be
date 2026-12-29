@@ -5,6 +5,7 @@ import com.logisights.intelligence.client.PredictionApi;
 import com.logisights.intelligence.client.PredictionApi.Booking;
 import com.logisights.intelligence.entity.ParcelAnomalyEntity;
 import com.logisights.intelligence.repository.ParcelAnomalyRepository;
+import com.logisights.notification.inbox.InboxService;
 import com.logisights.parcel.entity.ParcelEntity;
 import com.logisights.parcel.repository.ParcelRepository;
 import io.quarkus.logging.Log;
@@ -39,6 +40,9 @@ public class PredictionService {
     @Inject
     ParcelAnomalyRepository anomalyRepository;
 
+    @Inject
+    InboxService inboxService;
+
     @ConfigProperty(name = "predictions.service-key")
     String serviceKey;
 
@@ -68,7 +72,12 @@ public class PredictionService {
             anomaly.flagged = reply.flagged();
             anomaly.reasons = String.join("\n", reply.reasons());
             anomaly.modelVersion = reply.modelVersion();
-            QuarkusTransaction.requiringNew().run(() -> anomalyRepository.persist(anomaly));
+            QuarkusTransaction.requiringNew().run(() -> {
+                anomalyRepository.persist(anomaly);
+                if (anomaly.flagged) {
+                    inboxService.unusualBooking(parcelRepository.findById(parcelId), String.join(". ", reply.reasons()));
+                }
+            });
         });
     }
 

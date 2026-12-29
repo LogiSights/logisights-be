@@ -6,6 +6,7 @@ import com.logisights.common.AfterCommit;
 import com.logisights.common.ParcelCity;
 import com.logisights.common.ParcelStatus;
 import com.logisights.notification.MailSender;
+import com.logisights.notification.inbox.InboxService;
 import com.logisights.parcel.entity.ParcelEntity;
 import com.logisights.parcel.repository.ParcelRepository;
 import io.quarkus.narayana.jta.QuarkusTransaction;
@@ -45,6 +46,9 @@ public class DispatchService {
     MailSender mailSender;
 
     @Inject
+    InboxService inboxService;
+
+    @Inject
     AfterCommit afterCommit;
 
     @ConfigProperty(name = "dispatch.max-open-parcels", defaultValue = "10")
@@ -82,10 +86,12 @@ public class DispatchService {
 
     /** Records who has a locked parcel, and tells them. */
     public void give(ParcelEntity parcel, UserEntity driver, boolean automatic) {
+        UUID previousDriverId = parcel.driverId;
         parcel.driverId = driver.id;
         parcel.assignedAt = Instant.now();
         parcel.autoAssigned = automatic;
         mailSender.sendDriverAssigned(driver.email, driver.name, parcel.trackingId, parcel.destinationAddress);
+        inboxService.assigned(parcel, previousDriverId);
     }
 
     /** Returns false when trying more parcels from the same city is pointless. */
