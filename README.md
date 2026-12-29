@@ -31,6 +31,8 @@ M-Pesa is simulated in dev: every prompt is approved after three seconds, except
 
 `application.properties` is gitignored so real local secrets never get committed. `example.application.properties` is the tracked template with placeholder defaults; copy it before first run. Required env vars (see that file for defaults/fallbacks): `DB_USERNAME`, `DB_PASSWORD`, `DB_URL`, `RESEND_API_KEY`, `MAIL_FROM_ADDRESS`, `FRONTEND_BASE_URL`, `MPESA_MODE`, `MPESA_CALLBACK_SECRET`, `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_SHORTCODE`, `MPESA_PASSKEY`, `MPESA_CALLBACK_URL`, `CORS_ORIGINS`, `TRUSTED_PROXIES`.
 
+For delivery estimates and unusual booking flags, run the prediction service from the LogiSight repository and set the same `ML_SERVICE_KEY` for both (and `ML_SERVICE_URL` if it is not on `http://localhost:8090`). `GET /admin/deliveries/export` returns finished deliveries as CSV for retraining it.
+
 Health check: `GET /q/health`. Flyway migration lives at `src/main/resources/db/migration/V1__init_schema.sql`. This is the schema of record; don't hand-edit tables outside a new migration.
 
 ## Testing

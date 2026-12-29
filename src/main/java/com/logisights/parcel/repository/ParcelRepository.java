@@ -2,6 +2,7 @@ package com.logisights.parcel.repository;
 
 import java.util.Map;
 import java.util.HashMap;
+import java.time.Instant;
 import java.util.ArrayList;
 import io.quarkus.panache.common.Parameters;
 import io.quarkus.hibernate.orm.panache.PanacheQuery;
@@ -35,6 +36,15 @@ public class ParcelRepository implements PanacheRepositoryBase<ParcelEntity, UUI
 
     public boolean existsByTrackingId(String trackingId) {
         return count("trackingId", trackingId) > 0;
+    }
+
+    public long countBySenderSince(UUID senderId, Instant since) {
+        return count("senderId = ?1 and createdAt > ?2", senderId, since);
+    }
+
+    /** Leaves updatedAt alone, since nothing happened to the parcel itself. */
+    public void setEstimate(UUID id, Instant from, Instant to) {
+        update("estimatedFrom = ?1, estimatedTo = ?2 where id = ?3", from, to, id);
     }
 
     /** Locks the row, so two people cannot change the same parcel at once. */

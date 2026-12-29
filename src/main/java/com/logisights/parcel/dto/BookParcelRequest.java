@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -19,9 +20,9 @@ public record BookParcelRequest(
         @NotNull ParcelCity originCity,
         @NotNull ParcelCity city,
         @NotNull @DecimalMin(value = "0.1", message = "Weight must be greater than 0") BigDecimal weightKg,
-        BigDecimal lengthCm,
-        BigDecimal widthCm,
-        BigDecimal heightCm,
+        @Positive BigDecimal lengthCm,
+        @Positive BigDecimal widthCm,
+        @Positive BigDecimal heightCm,
         @NotNull @Pattern(regexp = "STANDARD|EXPRESS|FRAGILE", message = "Parcel type must be STANDARD, EXPRESS or FRAGILE")
         String parcelType,
         UUID pickupPointId

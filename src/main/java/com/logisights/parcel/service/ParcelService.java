@@ -8,6 +8,7 @@ import com.logisights.common.UserRole;
 import com.logisights.common.UserStatus;
 import com.logisights.driver.entity.DriverEarningsEntity;
 import com.logisights.driver.repository.DriverEarningsRepository;
+import com.logisights.intelligence.PredictionService;
 import com.logisights.notification.MailSender;
 import com.logisights.notification.RecipientNotifier;
 import com.logisights.parcel.dto.BookParcelRequest;
@@ -63,6 +64,9 @@ public class ParcelService {
     @Inject
     RecipientNotifier recipientNotifier;
 
+    @Inject
+    PredictionService predictionService;
+
     @ConfigProperty(name = "driver.earnings-per-delivery-kes")
     BigDecimal earningsPerDelivery;
 
@@ -99,6 +103,7 @@ public class ParcelService {
         parcel.deliveryPin = DeliveryPin.generate();
         parcelRepository.persist(parcel);
         recordHistory(parcel, senderId, "Parcel booked");
+        predictionService.checkForAnomalies(parcel);
 
         UserEntity sender = userRepository.findById(senderId);
         if (sender != null) {
@@ -228,6 +233,7 @@ public class ParcelService {
         parcel.paidAt = Instant.now();
         recordHistory(parcel, null, note);
         recipientNotifier.onTheWay(parcel);
+        predictionService.estimateDelivery(parcel, parcel.paidAt);
         return true;
     }
 

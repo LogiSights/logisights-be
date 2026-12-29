@@ -2,6 +2,9 @@ package com.logisights.admin.resource;
 
 import com.logisights.admin.service.HealthService;
 import com.logisights.common.CurrentUser;
+import com.logisights.intelligence.DeliveryExport;
+import com.logisights.intelligence.FlagService;
+import com.logisights.intelligence.dto.FlaggedParcelDto;
 import com.logisights.common.ParcelCity;
 import com.logisights.common.ParcelStatus;
 import com.logisights.parcel.dto.UpdateStatusRequest;
@@ -38,6 +41,12 @@ public class AdminResource {
     HealthService healthService;
 
     @Inject
+    FlagService flagService;
+
+    @Inject
+    DeliveryExport deliveryExport;
+
+    @Inject
     CurrentUser currentUser;
 
     @PATCH
@@ -60,6 +69,27 @@ public class AdminResource {
     @Path("/parcels/{id}/status")
     public ParcelDto updateParcelStatus(@PathParam("id") UUID id, @Valid UpdateStatusRequest request) {
         return parcelService.updateByAdmin(id, currentUser.id(), request);
+    }
+
+    @GET
+    @Path("/flags")
+    public List<FlaggedParcelDto> listFlags() {
+        return flagService.open();
+    }
+
+    @POST
+    @Path("/flags/{parcelId}/clear")
+    @Consumes(MediaType.WILDCARD)
+    public void clearFlag(@PathParam("parcelId") UUID parcelId) {
+        flagService.clear(parcelId, currentUser.id());
+    }
+
+    /** Training data for the prediction service. */
+    @GET
+    @Path("/deliveries/export")
+    @Produces("text/csv")
+    public String exportDeliveries() {
+        return deliveryExport.csv();
     }
 
     @GET
