@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.notNullValue;
 
 /**
@@ -75,7 +76,7 @@ class RealSchemaTest {
                         """)
                 .post("/parcels").then().statusCode(201)
                 .body("trackingId", notNullValue())
-                .body("costKes", equalTo(313.00f));
+                .body("costKes", equalTo(513.00f));
     }
 
     @Test
@@ -149,5 +150,12 @@ class RealSchemaTest {
             userRepository.persist(user);
             return user;
         });
+    }
+
+    @Test
+    void anyoneCanReadThePrices() {
+        given().get("/public/prices").then().statusCode(200)
+                .body("baseKes", equalTo(200)).body("perKgKes", equalTo(50)).body("routes", hasSize(36))
+                .body("routes.find { it.from == 'NAIROBI' && it.to == 'MOMBASA' }.distanceKes", equalTo(241.0f));
     }
 }
