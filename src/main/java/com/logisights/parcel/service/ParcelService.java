@@ -12,6 +12,7 @@ import com.logisights.driver.repository.DriverEarningsRepository;
 import com.logisights.intelligence.PredictionService;
 import com.logisights.notification.MailSender;
 import com.logisights.notification.RecipientNotifier;
+import com.logisights.notification.inbox.InboxService;
 import com.logisights.parcel.dto.BookParcelRequest;
 import com.logisights.parcel.dto.DeliveryPinDto;
 import com.logisights.parcel.dto.ParcelDto;
@@ -64,6 +65,9 @@ public class ParcelService {
 
     @Inject
     RecipientNotifier recipientNotifier;
+
+    @Inject
+    InboxService inboxService;
 
     @Inject
     PredictionService predictionService;
@@ -195,6 +199,7 @@ public class ParcelService {
             awardDriverEarnings(parcel);
         }
         notifySenderOfStatusChange(parcel, note);
+        inboxService.statusChanged(parcel, note);
         notifyRecipientOfStatusChange(parcel);
         return parcel;
     }
@@ -236,6 +241,7 @@ public class ParcelService {
         }
         parcel.paidAt = Instant.now();
         recordHistory(parcel, null, note);
+        inboxService.paid(parcel);
         recipientNotifier.onTheWay(parcel);
         predictionService.estimateDelivery(parcel, parcel.paidAt);
         dispatchService.assignSoon();

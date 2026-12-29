@@ -1,0 +1,152 @@
+package com.logisights.notification.inbox;
+
+import com.logisights.auth.entity.UserEntity;
+import com.logisights.auth.repository.UserRepository;
+import com.logisights.common.ParcelCity;
+import com.logisights.common.UserRole;
+import com.logisights.common.UserStatus;
+import com.logisights.parcel.entity.ParcelEntity;
+import com.logisights.pickup.repository.PickupPointRepository;
+import io.quarkus.scheduler.Scheduled;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import jakarta.transaction.Transactional;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Locale;
+import java.util.UUID;
+
+/**
+ * Tells people inside the app what changed or what waits for them. Notifications are saved in the
+ * same transaction as the change, so they never describe something that did not happen.
+ */
+@ApplicationScoped
+public class InboxService {
+
+    private static final int MAX_SIZE = 100;
+    private static final Duration KEEP = Duration.ofDays(90);
+
+    @Inject
+    NotificationRepository repository;
+
+    @Inject
+    UserRepository userRepository;
+
+    @Inject
+    PickupPointRepository pickupPointRepository;
+
+    @Transactional
+    public InboxDto list(UUID userId, boolean unreadOnly, NotificationType type, int size) {
+        var items = repository.latest(userId, unreadOnly, type, Math.clamp(size, 1, MAX_SIZE)).stream()
+                .map(NotificationDto::from).toList();
+        return new InboxDto(repository.countUnread(userId), items);
+    }
+
+    @Transactional
+    public void markRead(UUID userId, UUID id) {
+        repository.markRead(userId, id);
+    }
+
+    @Transactional
+    public int markAllRead(UUID userId) {
+        return repository.markAllRead(userId);
+    }
+
+    @Scheduled(cron = "0 30 3 * * ?", timeZone = "Africa/Nairobi")
+    @Transactional
+    void deleteOld() {
+        repository.delete("createdAt < ?1", Instant.now().minus(KEEP));
+    }
+
+    public void accountToApprove(UserEntity user) {
+        tellAdmins("Approve " + user.name + "?", "Registered as a "
+                + (user.role == UserRole.DRIVER ? "driver in " + name(user.baseCity) : "pickup agent")
+                + ". They cannot sign in until you decide.", "/admin/users");
+    }
+
+    public void paid(ParcelEntity parcel) {
+        tell(parcel.senderId, NotificationType.PAYMENT, "Payment received for " + parcel.trackingId,
+                "Ksh " + parcel.costKes.stripTrailingZeros().toPlainString() + ". We are finding a driver to collect it.",
+                senderLink(parcel));
+    }
+
+    public void paymentFailed(ParcelEntity parcel) {
+        tell(parcel.senderId, NotificationType.ACTION, "Payment for " + parcel.trackingId + " did not go through",
+                "The parcel stays booked. Pay again to have it collected.", senderLink(parcel));
+    }
+
+    public void assigned(ParcelEntity parcel, UUID previousDriverId) {
+        tell(parcel.driverId, NotificationType.ACTION, "Collect " + parcel.trackingId,
+                name(parcel.originCity) + " to " + name(parcel.city) + ", "
+                        + parcel.weightKg.stripTrailingZeros().toPlainString() + " kg.", "/driver");
+        if (previousDriverId != null) {
+            tell(previousDriverId, NotificationType.UPDATE, parcel.trackingId + " went to another driver",
+                    "You no longer need to collect it.", "/driver");
+        }
+    }
+
+    public void unusualBooking(ParcelEntity parcel, String reason) {
+        tellAdmins("Check booking " + parcel.trackingId, reason + ".", "/admin/parcels");
+    }
+
+    public void statusChanged(ParcelEntity parcel, String note) {
+        String id = parcel.trackingId;
+        String city = name(parcel.city);
+        switch (parcel.status) {
+            case COLLECTED -> tellSender(parcel, "We have collected " + id, "It is on its way to " + city + ".");
+            case OUT_FOR_DELIVERY -> {
+                tellSender(parcel, id + " is out for delivery", "It is on the last stretch in " + city + ".");
+                tellPickupAgent(parcel);
+            }
+            case READY_FOR_PICKUP -> tellSender(parcel, id + " is ready for pickup",
+                    parcel.recipientName + " can collect it with the PIN.");
+            case DELIVERED -> tellSender(parcel, id + " was delivered", "Handed to " + parcel.recipientName + ".");
+            case FAILED -> {
+                tellSender(parcel, "We could not deliver " + id, note);
+                tellAdmins("Delivery problem with " + id, note, "/admin/parcels");
+            }
+            default -> {
+                // Moving between cities is on the tracking page.
+            }
+        }
+    }
+
+    private void tellPickupAgent(ParcelEntity parcel) {
+        if (parcel.pickupPointId == null) {
+            return;
+        }
+        UUID agent = pickupPointRepository.findById(parcel.pickupPointId).staffUserId;
+        if (agent != null) {
+            tell(agent, NotificationType.UPDATE, parcel.trackingId + " is coming to your point",
+                    "For " + parcel.recipientName + ". Check it in when it arrives.", "/pickup");
+        }
+    }
+
+    private void tellSender(ParcelEntity parcel, String title, String body) {
+        tell(parcel.senderId, NotificationType.UPDATE, title, body, senderLink(parcel));
+    }
+
+    private void tellAdmins(String title, String body, String link) {
+        userRepository.list("role = ?1 and status = ?2", UserRole.ADMIN, UserStatus.ACTIVE)
+                .forEach(admin -> tell(admin.id, NotificationType.ACTION, title, body, link));
+    }
+
+    private void tell(UUID userId, NotificationType type, String title, String body, String link) {
+        NotificationEntity notification = new NotificationEntity();
+        notification.userId = userId;
+        notification.type = type;
+        notification.title = title;
+        notification.body = body;
+        notification.link = link;
+        repository.persist(notification);
+    }
+
+    private static String senderLink(ParcelEntity parcel) {
+        return "/sender/track/" + parcel.trackingId;
+    }
+
+    private static String name(ParcelCity city) {
+        return city.name().charAt(0) + city.name().substring(1).toLowerCase(Locale.ROOT);
+    }
+}
