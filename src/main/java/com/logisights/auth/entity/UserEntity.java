@@ -34,6 +34,9 @@ public class UserEntity extends PanacheEntityBase {
     @Enumerated(EnumType.STRING)
     public UserStatus status = UserStatus.ACTIVE;
 
+    /** Whether a driver is online and can be given parcels. Unused for other roles. */
+    public boolean available;
+
     @Column(name = "email_verified_at")
     public Instant emailVerifiedAt;
 

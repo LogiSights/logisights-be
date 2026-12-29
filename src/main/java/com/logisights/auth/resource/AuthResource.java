@@ -1,5 +1,8 @@
 package com.logisights.auth.resource;
 
+import jakarta.ws.rs.GET;
+import io.quarkus.security.Authenticated;
+import com.logisights.common.CurrentUser;
 import com.logisights.auth.dto.*;
 import com.logisights.auth.service.AuthService;
 import jakarta.inject.Inject;
@@ -17,6 +20,9 @@ public class AuthResource {
 
     @Inject
     AuthService authService;
+
+    @Inject
+    CurrentUser currentUser;
 
     @POST
     @Path("/register")
@@ -50,5 +56,12 @@ public class AuthResource {
     public Response resetPassword(@Valid ResetPasswordRequest request) {
         authService.resetPassword(request);
         return Response.ok(Map.of("message", "Password reset successfully")).build();
+    }
+
+    @GET
+    @Path("/me")
+    @Authenticated
+    public UserDto me() {
+        return authService.currentUser(currentUser.id());
     }
 }

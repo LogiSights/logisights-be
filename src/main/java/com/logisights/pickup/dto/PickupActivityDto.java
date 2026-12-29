@@ -8,14 +8,12 @@ import java.util.UUID;
 
 public record PickupActivityDto(
         UUID id,
-        UUID pickupPointId,
-        UUID staffUserId,
-        UUID parcelId,
+        String trackingId,
         PickupActivityAction action,
-        String type,
+        String staffName,
         Instant createdAt
 ) {
-    public static PickupActivityDto from(PickupActivityLogEntity e) {
-        return new PickupActivityDto(e.id, e.pickupPointId, e.staffUserId, e.parcelId, e.action, e.type, e.createdAt);
+    public static PickupActivityDto from(PickupActivityLogEntity e, String trackingId, String staffName) {
+        return new PickupActivityDto(e.id, trackingId, e.action, staffName, e.createdAt);
     }
 }

@@ -1,6 +1,6 @@
 package com.logisights.pickup.dto;
 
-import com.logisights.common.PickupItemStatus;
+import com.logisights.parcel.entity.ParcelEntity;
 import com.logisights.pickup.entity.PickupInventoryEntity;
 
 import java.time.Duration;
@@ -9,14 +9,15 @@ import java.util.UUID;
 
 public record PickupInventoryDto(
         UUID id,
-        UUID parcelId,
         UUID pickupPointId,
+        String trackingId,
+        String recipientName,
+        String recipientPhone,
         Instant dateArrived,
-        long daysWaiting,
-        PickupItemStatus status
+        long daysWaiting
 ) {
-    public static PickupInventoryDto from(PickupInventoryEntity e) {
-        long days = Duration.between(e.dateArrived, Instant.now()).toDays();
-        return new PickupInventoryDto(e.id, e.parcelId, e.pickupPointId, e.dateArrived, days, e.status);
+    public static PickupInventoryDto from(PickupInventoryEntity e, ParcelEntity parcel) {
+        return new PickupInventoryDto(e.id, e.pickupPointId, parcel.trackingId, parcel.recipientName,
+                parcel.recipientPhone, e.dateArrived, Duration.between(e.dateArrived, Instant.now()).toDays());
     }
 }

@@ -17,6 +17,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.UUID;
 
 @ApplicationScoped
 public class AuthService {
@@ -85,6 +86,12 @@ public class AuthService {
 
         String token = jwtService.issue(user);
         return new LoginResponse(token, jwtService.expirySeconds(), UserDto.from(user));
+    }
+
+    public UserDto currentUser(UUID userId) {
+        return userRepository.findByIdOptional(userId)
+                .map(UserDto::from)
+                .orElseThrow(() -> ApiException.unauthorized("This account no longer exists"));
     }
 
     @Transactional

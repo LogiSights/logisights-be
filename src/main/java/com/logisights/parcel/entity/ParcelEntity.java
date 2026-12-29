@@ -36,6 +36,10 @@ public class ParcelEntity extends PanacheEntityBase {
     public String destinationAddress;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "origin_city")
+    public ParcelCity originCity;
+
+    @Enumerated(EnumType.STRING)
     public ParcelCity city;
 
     @Column(name = "weight_kg")
@@ -61,6 +65,10 @@ public class ParcelEntity extends PanacheEntityBase {
 
     @Column(name = "cost_kes")
     public BigDecimal costKes;
+
+    /** When the delivery fee was confirmed, or null while it is still owed. */
+    @Column(name = "paid_at")
+    public Instant paidAt;
 
     @Column(name = "driver_id")
     public UUID driverId;

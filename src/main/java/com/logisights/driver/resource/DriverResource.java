@@ -1,5 +1,7 @@
 package com.logisights.driver.resource;
 
+import com.logisights.common.CurrentUser;
+import com.logisights.driver.dto.AvailabilityRequest;
 import com.logisights.driver.dto.DriverEarningsSummaryDto;
 import com.logisights.driver.service.DriverService;
 import com.logisights.parcel.dto.ParcelDto;
@@ -8,9 +10,13 @@ import com.logisights.parcel.service.ParcelService;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
-import jakarta.ws.rs.*;
+import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.PATCH;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
-import org.eclipse.microprofile.jwt.JsonWebToken;
 
 import java.util.List;
 import java.util.UUID;
@@ -28,27 +34,29 @@ public class DriverResource {
     DriverService driverService;
 
     @Inject
-    JsonWebToken jwt;
+    CurrentUser currentUser;
 
     @GET
     @Path("/tasks")
     public List<ParcelDto> myTasks() {
-        return parcelService.listForDriver(currentUserId());
+        return parcelService.listForDriver(currentUser.id());
     }
 
     @PATCH
     @Path("/tasks/{id}/status")
     public ParcelDto updateTaskStatus(@PathParam("id") UUID id, @Valid UpdateStatusRequest request) {
-        return parcelService.updateStatus(id, currentUserId(), request);
+        return parcelService.updateByDriver(id, currentUser.id(), request);
     }
 
     @GET
     @Path("/earnings")
     public DriverEarningsSummaryDto earnings() {
-        return driverService.earningsSummary(currentUserId());
+        return driverService.earningsSummary(currentUser.id());
     }
 
-    private UUID currentUserId() {
-        return UUID.fromString(jwt.getSubject());
+    @PATCH
+    @Path("/availability")
+    public DriverEarningsSummaryDto setAvailability(@Valid AvailabilityRequest request) {
+        return driverService.setAvailable(currentUser.id(), request.available());
     }
 }

@@ -5,7 +5,9 @@ import java.util.UUID;
 
 public record DriverEarningsSummaryDto(
         UUID driverId,
+        boolean available,
         BigDecimal totalEarningsKes,
-        long completedDeliveries
+        long completedDeliveries,
+        long deliveredToday
 ) {
 }

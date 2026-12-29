@@ -68,11 +68,32 @@ sequenceDiagram
     Pay->>Pay: verify sender owns the parcel
     Pay->>Daraja: STK push request
     Daraja-->>Sender: M-Pesa prompt on phone
-    Daraja->>Pay: POST /payments/mpesa/callback
+    Daraja->>Pay: POST /payments/mpesa/callback/{secret}
     Pay->>Pay: cross-check callback amount against stored payment
-    Pay->>API: mark parcel IN_TRANSIT
+    Pay->>API: mark parcel paid (delivery status unchanged)
     Pay->>Mail: payment confirmation email
 ```
+
+## Parcel lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING: booked
+    PENDING --> COLLECTED: paid, driver assigned
+    COLLECTED --> IN_TRANSIT
+    COLLECTED --> OUT_FOR_DELIVERY
+    COLLECTED --> READY_FOR_PICKUP: agent checks in
+    IN_TRANSIT --> OUT_FOR_DELIVERY
+    IN_TRANSIT --> READY_FOR_PICKUP: agent checks in
+    OUT_FOR_DELIVERY --> DELIVERED: driver hands over
+    OUT_FOR_DELIVERY --> READY_FOR_PICKUP: agent checks in
+    READY_FOR_PICKUP --> DELIVERED: agent hands over
+    FAILED --> IN_TRANSIT: retry
+    FAILED --> OUT_FOR_DELIVERY: retry
+    DELIVERED --> [*]
+```
+
+Any status except `DELIVERED` can become `FAILED`, with a reason. The allowed moves live in `common/ParcelStatus.next()` and every change goes through `ParcelService.changeStatus`, with the parcel row locked. Payment is separate from delivery status: `parcels.paid_at` is set once, and a parcel cannot be collected without it.
 
 ## Why these boundaries
 
@@ -80,6 +101,10 @@ sequenceDiagram
 - **Auth: self-issued JWT via `smallrye-jwt`, not Keycloak.** A sibling project uses Keycloak, but that's a heavier fit for its case. Logisights has only 4 fixed roles (SENDER/DRIVER/PICKUP/ADMIN) and no SSO/enterprise-IdP requirement, so a Keycloak container plus realm/theme config would be overhead without payoff. Roles are carried as a JWT `groups` claim; `@RolesAllowed` on resources enforces them.
 - **Email: Resend**, called via a thin typed REST client (`notification/client/ResendApi.java`) since Resend has no official Java SDK. Templates are Qute (`src/main/resources/templates/notification/`), with a shared base layout with header/footer partials, a dark-mode `prefers-color-scheme` CSS block, and a single `MailSender` interface so callers never talk to Resend directly.
 - **Payments: M-Pesa (Safaricom Daraja)**, isolated entirely inside the `payment` package. Nothing outside that package knows Daraja-specific request/response shapes, so a second provider could be added later without touching `parcel` or `auth`.
+- **M-Pesa callbacks are proven by a secret in the path**, since Daraja cannot send a token. The amount is checked against the stored payment, and only a `PENDING` payment can change, so a repeated callback does nothing.
+- **`mpesa.mode=simulated`** (the dev and test default) approves payments without M-Pesa, through the same callback code. The app refuses to start with it in production.
+- **Suspension takes effect at once.** `ActiveUserFilter` checks the account on every signed-in request, because a token alone stays valid until it expires.
+- **Pickup agents are limited to their own points**, through `pickup_points.staff_user_id`. Drivers see only parcels assigned to them. Anything else answers 404, the same as a wrong tracking ID.
 - **Pricing is server-authoritative**: `parcel/service/PricingService.java` is the single place cost is computed (`base + per-kg x weight`), replacing the frontend's client-side calculation so a tampered client can't under-quote a delivery.
 - **`payment` and `notification` are the only modules that talk to the outside world.** Daraja and Resend specifics stay inside those two packages so a second payment or email provider could be added without touching `parcel`, `auth`, or `admin`.
 - **The frontend never talks to Postgres, Resend, or Daraja directly.** Everything goes through the Quarkus REST API, which is also where authorization (`@RolesAllowed`, ownership checks) and pricing integrity live, since the frontend is untrusted input.
