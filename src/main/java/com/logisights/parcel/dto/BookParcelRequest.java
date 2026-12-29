@@ -1,5 +1,8 @@
 package com.logisights.parcel.dto;
 
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.DecimalMax;
+import com.logisights.common.FeePayer;
 import com.logisights.common.ParcelCity;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Email;
@@ -25,6 +28,10 @@ public record BookParcelRequest(
         @Positive BigDecimal heightCm,
         @NotNull @Pattern(regexp = "STANDARD|EXPRESS|FRAGILE", message = "Parcel type must be STANDARD, EXPRESS or FRAGILE")
         String parcelType,
-        UUID pickupPointId
+        UUID pickupPointId,
+        /* The sender pays unless this says otherwise. */
+        FeePayer feePayer,
+        @Positive @DecimalMax(value = "100000", message = "We collect up to Ksh 100,000 for one parcel")
+        @Digits(integer = 6, fraction = 0, message = "Use whole shillings for the goods") BigDecimal goodsAmountKes
 ) {
 }

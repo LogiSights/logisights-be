@@ -7,6 +7,8 @@ public record UpdateStatusRequest(
         @NotNull ParcelStatus status,
         String note,
         /* Required when a driver marks a parcel delivered. */
-        String pin
+        String pin,
+        /* The recipient paid what they owe in cash. */
+        boolean cashReceived
 ) {
 }

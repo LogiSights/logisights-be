@@ -1,4 +1,6 @@
 package com.logisights.pickup.dto;
 
-public record PickupSummaryDto(long awaitingPickup, long checkedInToday, long checkedOutToday) {
+import java.math.BigDecimal;
+public record PickupSummaryDto(long awaitingPickup, long checkedInToday, long checkedOutToday,
+                               BigDecimal cashHeldKes) {
 }

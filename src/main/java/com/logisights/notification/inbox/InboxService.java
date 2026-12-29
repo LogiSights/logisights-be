@@ -1,5 +1,7 @@
 package com.logisights.notification.inbox;
 
+import java.math.BigDecimal;
+import com.logisights.common.Money;
 import com.logisights.auth.entity.UserEntity;
 import com.logisights.auth.repository.UserRepository;
 import com.logisights.common.ParcelCity;
@@ -68,7 +70,7 @@ public class InboxService {
 
     public void paid(ParcelEntity parcel) {
         tell(parcel.senderId, NotificationType.PAYMENT, "Payment received for " + parcel.trackingId,
-                "Ksh " + parcel.costKes.stripTrailingZeros().toPlainString() + ". We are finding a driver to collect it.",
+                Money.ksh(parcel.costKes) + ". We are finding a driver to collect it.",
                 senderLink(parcel));
     }
 
@@ -92,6 +94,16 @@ public class InboxService {
             tell(previousDriverId, NotificationType.UPDATE, parcel.trackingId + " went to another driver",
                     "You no longer need to collect it.", "/driver");
         }
+    }
+
+    public void cashHandedIn(UserEntity holder, BigDecimal amount) {
+        tell(holder.id, NotificationType.PAYMENT, "We received your " + Money.ksh(amount), "Your cash is settled.",
+                holder.role == UserRole.PICKUP ? "/pickup" : "/driver");
+    }
+
+    public void paidOut(UUID senderId, BigDecimal amount, String reference) {
+        tell(senderId, NotificationType.PAYMENT, "We sent you " + Money.ksh(amount),
+                "For goods we delivered. Reference " + reference + ".", "/sender");
     }
 
     public void takenOver(ParcelEntity parcel, UUID previousDriverId) {
@@ -128,7 +140,9 @@ public class InboxService {
             }
             case READY_FOR_PICKUP -> tellSender(parcel, id + " is ready for pickup",
                     parcel.recipientName + " can collect it with the PIN.");
-            case DELIVERED -> tellSender(parcel, id + " was delivered", "Handed to " + parcel.recipientName + ".");
+            case DELIVERED -> tellSender(parcel, id + " was delivered", "Handed to " + parcel.recipientName + "."
+                    + (parcel.goodsAmountKes.signum() == 0 ? ""
+                    : " We collected " + Money.ksh(parcel.goodsAmountKes) + " for your goods and will send it to you."));
             case FAILED -> {
                 tellSender(parcel, "We could not deliver " + id, note);
                 tellAdmins("Delivery problem with " + id, note, "/admin/parcels");

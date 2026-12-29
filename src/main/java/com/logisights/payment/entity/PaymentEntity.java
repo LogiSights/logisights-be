@@ -1,5 +1,6 @@
 package com.logisights.payment.entity;
 
+import com.logisights.common.PaymentPurpose;
 import com.logisights.common.PaymentProvider;
 import com.logisights.common.PaymentStatus;
 import io.quarkus.hibernate.orm.panache.PanacheEntityBase;
@@ -32,6 +33,13 @@ public class PaymentEntity extends PanacheEntityBase {
 
     @Column(name = "amount_kes")
     public BigDecimal amountKes;
+
+    @Enumerated(EnumType.STRING)
+    public PaymentPurpose purpose = PaymentPurpose.FEE;
+
+    /** Who asked for the prompt and may see how it went. */
+    @Column(name = "requested_by")
+    public UUID requestedBy;
 
     @Enumerated(EnumType.STRING)
     public PaymentStatus status = PaymentStatus.PENDING;

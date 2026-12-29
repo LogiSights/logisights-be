@@ -1,5 +1,6 @@
 package com.logisights.notification;
 
+import com.logisights.common.Money;
 import com.logisights.common.AfterCommit;
 import com.logisights.notification.sms.SmsSender;
 import com.logisights.parcel.entity.ParcelEntity;
@@ -28,7 +29,7 @@ public class RecipientNotifier {
     @ConfigProperty(name = "app.frontend-base-url")
     String frontendBaseUrl;
 
-    /** Sent once a parcel is paid, never at booking, so nobody can message strangers for free. */
+    /** Sent once a parcel is paid or collected, never at booking, so nobody can message strangers for free. */
     public void onTheWay(ParcelEntity parcel) {
         notify(parcel, "A parcel is coming to you",
                 "Parcel " + parcel.trackingId + " is booked for you.", true);
@@ -50,6 +51,9 @@ public class RecipientNotifier {
     }
 
     private void notify(ParcelEntity parcel, String subject, String message, boolean withPin) {
+        if (withPin && parcel.owesOnDelivery()) {
+            message += " Have " + Money.ksh(parcel.toCollectKes()) + " ready, in cash or M-Pesa.";
+        }
         String pin = withPin ? parcel.deliveryPin : null;
         String trackUrl = frontendBaseUrl + "/track/" + parcel.trackingId;
         String phone = parcel.recipientPhone;

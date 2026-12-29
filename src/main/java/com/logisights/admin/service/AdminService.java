@@ -1,5 +1,6 @@
 package com.logisights.admin.service;
 
+import com.logisights.cash.CashService;
 import com.logisights.admin.dto.*;
 import com.logisights.auth.dto.UserDto;
 import com.logisights.auth.entity.UserEntity;
@@ -52,6 +53,9 @@ public class AdminService {
 
     @Inject
     DispatchService dispatchService;
+
+    @Inject
+    CashService cashService;
 
     public List<UserDto> listUsers() {
         return userRepository.listAll().stream().map(UserDto::from).collect(Collectors.toList());
@@ -117,10 +121,11 @@ public class AdminService {
 
     public List<AdminDriverDto> listDrivers() {
         Map<UUID, Long> open = parcelRepository.countOpenByDriver();
+        Map<UUID, BigDecimal> held = cashService.heldByUser();
         return userRepository.list("role = ?1 and status = ?2 order by available desc, name",
                         UserRole.DRIVER, UserStatus.ACTIVE).stream()
                 .map(driver -> new AdminDriverDto(driver.id, driver.name, driver.phone, driver.baseCity, driver.available,
-                        open.getOrDefault(driver.id, 0L)))
+                        open.getOrDefault(driver.id, 0L), held.getOrDefault(driver.id, BigDecimal.ZERO)))
                 .toList();
     }
 
@@ -178,7 +183,7 @@ public class AdminService {
                 .getSingleResult()).longValue();
 
         Object revenueTodayRaw = entityManager.createNativeQuery(
-                        "select coalesce(sum(amount_kes), 0) from payments where status = 'SUCCESS' and created_at::date = current_date")
+                        "select coalesce(sum(cost_kes), 0) from parcels where paid_at::date = current_date")
                 .getSingleResult();
         BigDecimal revenueToday = revenueTodayRaw instanceof BigDecimal bd ? bd : new BigDecimal(revenueTodayRaw.toString());
 
