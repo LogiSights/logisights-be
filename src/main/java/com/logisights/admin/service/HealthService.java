@@ -31,8 +31,12 @@ public class HealthService {
     @ConfigProperty(name = "sms.provider")
     String smsProvider;
 
+    @ConfigProperty(name = "predictions.service-key")
+    String predictionsKey;
+
     public List<ServiceHealthDto> check() {
-        return List.of(database(), payments(), email(), sms());
+        return List.of(database(), payments(), email(), sms(),
+                configured("Predictions", predictionsKey));
     }
 
     private ServiceHealthDto database() {

@@ -93,7 +93,8 @@ class RecipientTest extends ApiTestSupport {
                 .collect(Collectors.toSet());
 
         assertThat(fields).containsExactlyInAnyOrder(
-                "trackingId", "status", "originCity", "city", "toPickupPoint", "updates");
+                "trackingId", "status", "originCity", "city", "toPickupPoint",
+                "estimatedFrom", "estimatedTo", "updates");
         assertThat(body).doesNotContain("Bob", "254700111222", "bob@example.com", "Moi Avenue", "by driver",
                 pinOf(sender, booking));
         given().get("/public/track/LGS-NOPE00").then().statusCode(404);

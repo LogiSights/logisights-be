@@ -73,6 +73,13 @@ public class ParcelEntity extends PanacheEntityBase {
     @Column(name = "driver_id")
     public UUID driverId;
 
+    /** The range the parcel should arrive in, or null when there is no estimate. */
+    @Column(name = "estimated_from")
+    public Instant estimatedFrom;
+
+    @Column(name = "estimated_to")
+    public Instant estimatedTo;
+
     @Column(name = "delivery_pin")
     public String deliveryPin;
 

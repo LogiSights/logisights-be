@@ -19,6 +19,8 @@ public record PublicTrackingDto(
         ParcelCity originCity,
         ParcelCity city,
         boolean toPickupPoint,
+        Instant estimatedFrom,
+        Instant estimatedTo,
         List<Update> updates
 ) {
 
@@ -34,6 +36,6 @@ public record PublicTrackingDto(
             }
         }
         return new PublicTrackingDto(parcel.trackingId, parcel.status, parcel.originCity, parcel.city,
-                parcel.pickupPointId != null, updates);
+                parcel.pickupPointId != null, parcel.estimatedFrom, parcel.estimatedTo, updates);
     }
 }
