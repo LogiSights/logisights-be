@@ -7,6 +7,9 @@ import com.logisights.intelligence.FlagService;
 import com.logisights.intelligence.dto.FlaggedParcelDto;
 import com.logisights.common.ParcelCity;
 import com.logisights.common.ParcelStatus;
+import com.logisights.dispatch.DispatchDto;
+import com.logisights.dispatch.DispatchService;
+import com.logisights.dispatch.UpdateDispatchRequest;
 import com.logisights.parcel.dto.UpdateStatusRequest;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
@@ -45,6 +48,9 @@ public class AdminResource {
 
     @Inject
     DeliveryExport deliveryExport;
+
+    @Inject
+    DispatchService dispatchService;
 
     @Inject
     CurrentUser currentUser;
@@ -96,6 +102,24 @@ public class AdminResource {
     @Path("/drivers")
     public List<AdminDriverDto> listDrivers() {
         return adminService.listDrivers();
+    }
+
+    @PATCH
+    @Path("/drivers/{id}/city")
+    public UserDto updateDriverCity(@PathParam("id") UUID id, @Valid UpdateDriverCityRequest request) {
+        return adminService.updateDriverCity(id, request.city());
+    }
+
+    @GET
+    @Path("/dispatch")
+    public DispatchDto dispatch() {
+        return dispatchService.status();
+    }
+
+    @PATCH
+    @Path("/dispatch")
+    public DispatchDto updateDispatch(@Valid UpdateDispatchRequest request) {
+        return dispatchService.setAutoAssign(request.autoAssign());
     }
 
     @GET

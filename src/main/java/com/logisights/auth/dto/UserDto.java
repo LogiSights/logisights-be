@@ -1,6 +1,7 @@
 package com.logisights.auth.dto;
 
 import com.logisights.auth.entity.UserEntity;
+import com.logisights.common.ParcelCity;
 import com.logisights.common.UserRole;
 import com.logisights.common.UserStatus;
 
@@ -14,6 +15,7 @@ public record UserDto(
         String phone,
         UserRole role,
         UserStatus status,
+        ParcelCity baseCity,
         String avatarUrl,
         boolean emailVerified,
         Instant createdAt
@@ -26,6 +28,7 @@ public record UserDto(
                 entity.phone,
                 entity.role,
                 entity.status,
+                entity.baseCity,
                 entity.avatarUrl,
                 entity.emailVerifiedAt != null,
                 entity.createdAt

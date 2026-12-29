@@ -43,7 +43,8 @@ public class DevDataSeeder {
             return;
         }
         user("Amina Wanjiru", "sender@logisights.dev", "254712000001", UserRole.SENDER);
-        user("Peter Karanja", "driver@logisights.dev", "254712000002", UserRole.DRIVER);
+        UUID driver = user("Peter Karanja", "driver@logisights.dev", "254712000002", UserRole.DRIVER);
+        userRepository.findById(driver).baseCity = ParcelCity.NAIROBI;
         user("Admin User", "admin@logisights.dev", "254712000004", UserRole.ADMIN);
         UUID agent = user("Sarah Jerop", "pickup@logisights.dev", "254712000003", UserRole.PICKUP);
 

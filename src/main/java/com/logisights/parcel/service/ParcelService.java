@@ -6,6 +6,7 @@ import com.logisights.common.ApiException;
 import com.logisights.common.ParcelStatus;
 import com.logisights.common.UserRole;
 import com.logisights.common.UserStatus;
+import com.logisights.dispatch.DispatchService;
 import com.logisights.driver.entity.DriverEarningsEntity;
 import com.logisights.driver.repository.DriverEarningsRepository;
 import com.logisights.intelligence.PredictionService;
@@ -66,6 +67,9 @@ public class ParcelService {
 
     @Inject
     PredictionService predictionService;
+
+    @Inject
+    DispatchService dispatchService;
 
     @ConfigProperty(name = "driver.earnings-per-delivery-kes")
     BigDecimal earningsPerDelivery;
@@ -205,11 +209,12 @@ public class ParcelService {
     @Transactional
     public ParcelDto assignDriver(UUID parcelId, UUID driverId) {
         ParcelEntity parcel = lock(parcelId);
-        UserEntity driver = userRepository.findByIdOptional(driverId)
-                .filter(user -> user.role == UserRole.DRIVER)
+        UserEntity driver = userRepository.lockDriver(driverId)
                 .orElseThrow(() -> ApiException.notFound("Driver not found"));
         if (driver.status != UserStatus.ACTIVE) {
-            throw ApiException.conflict("This driver's account is suspended");
+            throw ApiException.conflict(driver.status == UserStatus.PENDING
+                    ? "This driver has not been approved yet"
+                    : "This driver's account is suspended");
         }
         if (parcel.status != ParcelStatus.PENDING) {
             throw ApiException.conflict("A driver already has this parcel");
@@ -219,8 +224,7 @@ public class ParcelService {
         }
 
         if (!driverId.equals(parcel.driverId)) {
-            parcel.driverId = driverId;
-            mailSender.sendDriverAssigned(driver.email, driver.name, parcel.trackingId, parcel.destinationAddress);
+            dispatchService.give(parcel, driver, false);
         }
         return ParcelDto.from(parcel);
     }
@@ -234,6 +238,7 @@ public class ParcelService {
         recordHistory(parcel, null, note);
         recipientNotifier.onTheWay(parcel);
         predictionService.estimateDelivery(parcel, parcel.paidAt);
+        dispatchService.assignSoon();
         return true;
     }
 

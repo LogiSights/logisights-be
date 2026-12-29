@@ -62,7 +62,7 @@ class AuthServiceTest {
     @Test
     void registerRejectsAdminRole() {
         RegisterRequest request = new RegisterRequest("Evil", "evil@example.com", "254700000000",
-                "password123", UserRole.ADMIN);
+                "password123", UserRole.ADMIN, null);
 
         assertThatThrownBy(() -> authService.register(request)).isInstanceOf(ApiException.class);
 
@@ -72,7 +72,7 @@ class AuthServiceTest {
     @Test
     void registerRejectsDuplicateEmail() {
         RegisterRequest request = new RegisterRequest("Jane", "jane@example.com", "254700000000",
-                "password123", UserRole.SENDER);
+                "password123", UserRole.SENDER, null);
         when(userRepository.existsByEmail("jane@example.com")).thenReturn(true);
 
         assertThatThrownBy(() -> authService.register(request)).isInstanceOf(ApiException.class);
@@ -81,7 +81,7 @@ class AuthServiceTest {
     @Test
     void registerPersistsUserAndSendsVerificationAndAdminAlert() {
         RegisterRequest request = new RegisterRequest("Jane", "jane@example.com", "254700000000",
-                "password123", UserRole.SENDER);
+                "password123", UserRole.SENDER, null);
         when(userRepository.existsByEmail("jane@example.com")).thenReturn(false);
         when(passwordService.hash("password123")).thenReturn("hashed");
 

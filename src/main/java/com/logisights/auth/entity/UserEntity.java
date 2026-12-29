@@ -1,5 +1,6 @@
 package com.logisights.auth.entity;
 
+import com.logisights.common.ParcelCity;
 import com.logisights.common.UserRole;
 import com.logisights.common.UserStatus;
 import io.quarkus.hibernate.orm.panache.PanacheEntityBase;
@@ -36,6 +37,11 @@ public class UserEntity extends PanacheEntityBase {
 
     /** Whether a driver is online and can be given parcels. Unused for other roles. */
     public boolean available;
+
+    /** The city a driver collects parcels in. Unused for other roles. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "base_city")
+    public ParcelCity baseCity;
 
     @Column(name = "email_verified_at")
     public Instant emailVerifiedAt;

@@ -73,6 +73,13 @@ public class ParcelEntity extends PanacheEntityBase {
     @Column(name = "driver_id")
     public UUID driverId;
 
+    @Column(name = "assigned_at")
+    public Instant assignedAt;
+
+    /** Whether the current driver was picked by the system rather than by an admin. */
+    @Column(name = "auto_assigned")
+    public boolean autoAssigned;
+
     /** The range the parcel should arrive in, or null when there is no estimate. */
     @Column(name = "estimated_from")
     public Instant estimatedFrom;

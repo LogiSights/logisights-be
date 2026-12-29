@@ -103,6 +103,22 @@ class AdminServiceTest {
     }
 
     @Test
+    void decidingOnANewAccountSendsTheDecisionInsteadOfASuspension() {
+        for (UserStatus decision : List.of(UserStatus.ACTIVE, UserStatus.SUSPENDED)) {
+            UserEntity user = new UserEntity();
+            user.email = "jane@example.com";
+            user.name = "Jane";
+            user.status = UserStatus.PENDING;
+            when(userRepository.findByIdOptional(any())).thenReturn(Optional.of(user));
+
+            adminService.updateUserStatus(UUID.randomUUID(), decision);
+
+            verify(mailSender).sendAccountDecision("jane@example.com", "Jane", decision == UserStatus.ACTIVE);
+        }
+        verify(mailSender, never()).sendAccountSuspended(any(), any());
+    }
+
+    @Test
     void summaryAggregatesCountsAndRevenue() {
         when(userRepository.count()).thenReturn(42L);
         when(userRepository.count(anyString(), any(), any())).thenReturn(5L);
