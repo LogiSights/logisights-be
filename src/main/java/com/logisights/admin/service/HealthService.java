@@ -28,8 +28,11 @@ public class HealthService {
     @ConfigProperty(name = "mpesa.consumer-key")
     String mpesaConsumerKey;
 
+    @ConfigProperty(name = "sms.provider")
+    String smsProvider;
+
     public List<ServiceHealthDto> check() {
-        return List.of(database(), payments(), email());
+        return List.of(database(), payments(), email(), sms());
     }
 
     private ServiceHealthDto database() {
@@ -50,6 +53,12 @@ public class HealthService {
 
     private ServiceHealthDto email() {
         return configured("Email", resendApiKey);
+    }
+
+    private ServiceHealthDto sms() {
+        return smsProvider.equals("log")
+                ? new ServiceHealthDto("SMS", Status.NOT_CONFIGURED, "No SMS provider set")
+                : new ServiceHealthDto("SMS", Status.OPERATIONAL, "Configured");
     }
 
     private static ServiceHealthDto configured(String name, String key) {

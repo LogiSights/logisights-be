@@ -42,7 +42,7 @@ class ParcelLifecycleTest extends ApiTestSupport {
         drive(driver, booking, "COLLECTED").statusCode(200);
         drive(driver, booking, "IN_TRANSIT").statusCode(200);
         drive(driver, booking, "OUT_FOR_DELIVERY").statusCode(200);
-        drive(driver, booking, "DELIVERED").statusCode(200).body("status", equalTo("DELIVERED"));
+        deliver(driver, booking, pinOf(sender, booking)).statusCode(200).body("status", equalTo("DELIVERED"));
 
         as(sender).get("/parcels/" + booking.trackingId() + "/history").then().statusCode(200)
                 .body("status", contains("PENDING", "PENDING", "COLLECTED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED"))
@@ -81,7 +81,7 @@ class ParcelLifecycleTest extends ApiTestSupport {
         as(otherAgent).get("/pickup/inventory").then().body("$", hasSize(0));
         shelf(agent, booking, "CHECK_IN").statusCode(409);
 
-        shelf(agent, booking, "CHECK_OUT").statusCode(200);
+        handOver(agent, booking, pinOf(sender, booking)).statusCode(200);
         as(sender).get("/parcels/" + booking.trackingId()).then().body("status", equalTo("DELIVERED"));
         as(agent).get("/pickup/summary").then()
                 .body("awaitingPickup", equalTo(0))

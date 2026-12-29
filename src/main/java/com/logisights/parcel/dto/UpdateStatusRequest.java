@@ -5,6 +5,8 @@ import jakarta.validation.constraints.NotNull;
 
 public record UpdateStatusRequest(
         @NotNull ParcelStatus status,
-        String note
+        String note,
+        /* Required when a driver marks a parcel delivered. */
+        String pin
 ) {
 }

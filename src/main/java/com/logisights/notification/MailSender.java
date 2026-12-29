@@ -28,9 +28,9 @@ public interface MailSender {
 
     void sendPaymentFailed(String toEmail, String recipientName, String trackingId);
 
-    // Pickup
-    void sendPickupReady(String toEmail, String recipientName, String trackingId,
-                          String pickupPointName, String pickupPointAddress);
+    // Recipient-facing. The PIN is null when it is no longer needed.
+    void sendRecipientUpdate(String toEmail, String recipientName, String subject, String message,
+                              String pin, String trackUrl);
 
     // Driver
     void sendDriverAssigned(String toEmail, String driverName, String trackingId, String destinationAddress);

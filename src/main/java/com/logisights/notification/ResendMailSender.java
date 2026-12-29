@@ -37,8 +37,8 @@ public class ResendMailSender implements MailSender {
 
         static native TemplateInstance paymentFailed(String name, String trackingId);
 
-        static native TemplateInstance pickupReady(String name, String trackingId, String pickupPointName,
-                                                     String pickupPointAddress);
+        static native TemplateInstance recipientUpdate(String name, String heading, String message, String pin,
+                                                         String trackUrl);
 
         static native TemplateInstance driverAssigned(String name, String trackingId, String destinationAddress);
 
@@ -108,10 +108,9 @@ public class ResendMailSender implements MailSender {
     }
 
     @Override
-    public void sendPickupReady(String toEmail, String recipientName, String trackingId,
-                                 String pickupPointName, String pickupPointAddress) {
-        send(toEmail, "Parcel " + trackingId + " is ready for pickup",
-                Templates.pickupReady(recipientName, trackingId, pickupPointName, pickupPointAddress).render());
+    public void sendRecipientUpdate(String toEmail, String recipientName, String subject, String message,
+                                     String pin, String trackUrl) {
+        send(toEmail, subject, Templates.recipientUpdate(recipientName, subject, message, pin, trackUrl).render());
     }
 
     @Override

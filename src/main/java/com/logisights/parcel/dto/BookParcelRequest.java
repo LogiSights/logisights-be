@@ -12,7 +12,8 @@ import java.util.UUID;
 
 public record BookParcelRequest(
         @NotBlank String recipientName,
-        @NotBlank String recipientPhone,
+        @NotBlank @Pattern(regexp = "^254[17]\\d{8}$", message = "Recipient phone must be in format 2547XXXXXXXX or 2541XXXXXXXX")
+        String recipientPhone,
         @Email String recipientEmail,
         @NotBlank String destinationAddress,
         @NotNull ParcelCity originCity,

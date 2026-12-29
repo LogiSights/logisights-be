@@ -7,10 +7,10 @@ import com.logisights.common.ParcelCity;
 import com.logisights.common.ParcelStatus;
 import com.logisights.common.PickupActivityAction;
 import com.logisights.common.PickupItemStatus;
-import com.logisights.notification.MailSender;
 import com.logisights.parcel.entity.ParcelEntity;
 import com.logisights.parcel.repository.ParcelRepository;
 import com.logisights.parcel.service.ParcelService;
+import com.logisights.parcel.service.PinException;
 import com.logisights.pickup.dto.PickupActivityDto;
 import com.logisights.pickup.dto.PickupInventoryDto;
 import com.logisights.pickup.dto.PickupPointDto;
@@ -60,9 +60,6 @@ public class PickupService {
     @Inject
     ParcelService parcelService;
 
-    @Inject
-    MailSender mailSender;
-
     public List<PickupPointDto> listPoints(ParcelCity city) {
         return pickupPointRepository.findByCity(city).stream().map(PickupPointDto::from).toList();
     }
@@ -96,7 +93,7 @@ public class PickupService {
                 activityLogRepository.countSince(points, PickupActivityAction.CHECK_OUT, today));
     }
 
-    @Transactional
+    @Transactional(dontRollbackOn = PinException.class)
     public PickupActivityDto recordActivity(UUID staffUserId, RecordActivityRequest request) {
         ParcelEntity parcel = parcelRepository.lockByTrackingId(request.trackingId().trim().toUpperCase())
                 .filter(p -> p.pickupPointId != null && pointIds(staffUserId).contains(p.pickupPointId))
@@ -106,7 +103,7 @@ public class PickupService {
         if (request.action() == PickupActivityAction.CHECK_IN) {
             checkIn(parcel, staffUserId);
         } else {
-            checkOut(parcel, staffUserId);
+            checkOut(parcel, staffUserId, request.pin());
         }
 
         PickupActivityLogEntity log = new PickupActivityLogEntity();
@@ -128,17 +125,12 @@ public class PickupService {
         item.parcelId = parcel.id;
         item.pickupPointId = parcel.pickupPointId;
         inventoryRepository.persist(item);
-
-        if (parcel.recipientEmail != null && !parcel.recipientEmail.isBlank()) {
-            mailSender.sendPickupReady(parcel.recipientEmail, parcel.recipientName, parcel.trackingId,
-                    point.name, point.address);
-        }
     }
 
-    private void checkOut(ParcelEntity parcel, UUID staffUserId) {
+    private void checkOut(ParcelEntity parcel, UUID staffUserId, String pin) {
         PickupInventoryEntity item = inventoryRepository.findWaitingParcel(parcel.id)
                 .orElseThrow(() -> ApiException.conflict("Check this parcel in before handing it over"));
-        parcelService.changeStatus(parcel, staffUserId, ParcelStatus.DELIVERED, "Collected by the recipient");
+        parcelService.deliver(parcel, staffUserId, pin, "Collected by the recipient");
         item.status = PickupItemStatus.PICKED_UP;
     }
 

@@ -118,6 +118,22 @@ abstract class ApiTestSupport {
                 """.formatted(status)).patch("/driver/tasks/" + booking.id() + "/status").then();
     }
 
+    String pinOf(Account sender, Booking booking) {
+        return as(sender).get("/parcels/" + booking.trackingId() + "/pin").then().statusCode(200).extract().path("pin");
+    }
+
+    ValidatableResponse deliver(Account driver, Booking booking, String pin) {
+        return as(driver).body("""
+                {"status":"DELIVERED","pin":"%s"}
+                """.formatted(pin)).patch("/driver/tasks/" + booking.id() + "/status").then();
+    }
+
+    ValidatableResponse handOver(Account agent, Booking booking, String pin) {
+        return as(agent).body("""
+                {"trackingId":"%s","action":"CHECK_OUT","pin":"%s"}
+                """.formatted(booking.trackingId(), pin)).post("/pickup/activity").then();
+    }
+
     ValidatableResponse shelf(Account agent, Booking booking, String action) {
         return as(agent).body("""
                 {"trackingId":"%s","action":"%s"}

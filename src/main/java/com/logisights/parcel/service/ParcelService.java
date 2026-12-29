@@ -9,7 +9,9 @@ import com.logisights.common.UserStatus;
 import com.logisights.driver.entity.DriverEarningsEntity;
 import com.logisights.driver.repository.DriverEarningsRepository;
 import com.logisights.notification.MailSender;
+import com.logisights.notification.RecipientNotifier;
 import com.logisights.parcel.dto.BookParcelRequest;
+import com.logisights.parcel.dto.DeliveryPinDto;
 import com.logisights.parcel.dto.ParcelDto;
 import com.logisights.parcel.dto.ParcelHistoryDto;
 import com.logisights.parcel.dto.UpdateStatusRequest;
@@ -58,6 +60,9 @@ public class ParcelService {
     @Inject
     MailSender mailSender;
 
+    @Inject
+    RecipientNotifier recipientNotifier;
+
     @ConfigProperty(name = "driver.earnings-per-delivery-kes")
     BigDecimal earningsPerDelivery;
 
@@ -91,6 +96,7 @@ public class ParcelService {
         parcel.pickupPointId = request.pickupPointId();
         parcel.costKes = pricingService.computeCost(request.weightKg());
         parcel.status = ParcelStatus.PENDING;
+        parcel.deliveryPin = DeliveryPin.generate();
         parcelRepository.persist(parcel);
         recordHistory(parcel, senderId, "Parcel booked");
 
@@ -112,6 +118,11 @@ public class ParcelService {
         return historyRepository.findByParcel(parcel.id).stream().map(ParcelHistoryDto::from).toList();
     }
 
+    /** For the sender only, who passes it on when the recipient did not get our message. */
+    public DeliveryPinDto pin(String trackingId, UUID senderId) {
+        return new DeliveryPinDto(findVisible(trackingId, senderId, UserRole.SENDER).deliveryPin);
+    }
+
     public List<ParcelDto> listForSender(UUID senderId) {
         return parcelRepository.findBySender(senderId).stream().map(ParcelDto::from).toList();
     }
@@ -120,7 +131,7 @@ public class ParcelService {
         return parcelRepository.findByDriver(driverId).stream().map(ParcelDto::from).toList();
     }
 
-    @Transactional
+    @Transactional(dontRollbackOn = PinException.class)
     public ParcelDto updateByDriver(UUID parcelId, UUID driverId, UpdateStatusRequest request) {
         ParcelEntity parcel = lock(parcelId);
         if (!driverId.equals(parcel.driverId)) {
@@ -132,20 +143,33 @@ public class ParcelService {
         if (request.status() == ParcelStatus.DELIVERED && parcel.pickupPointId != null) {
             throw ApiException.conflict("This parcel goes to a pickup point, which hands it to the recipient");
         }
+        if (request.status() == ParcelStatus.DELIVERED) {
+            return ParcelDto.from(deliver(parcel, driverId, request.pin(), request.note()));
+        }
         return ParcelDto.from(changeStatus(parcel, driverId, request.status(), request.note()));
     }
 
     @Transactional
     public ParcelDto updateByAdmin(UUID parcelId, UUID adminId, UpdateStatusRequest request) {
+        if (request.status() == ParcelStatus.DELIVERED && (request.note() == null || request.note().isBlank())) {
+            throw ApiException.badRequest("Say why you are marking this delivered without the PIN");
+        }
         return ParcelDto.from(changeStatus(lock(parcelId), adminId, request.status(), request.note()));
+    }
+
+    /**
+     * Completes a locked parcel once the recipient's PIN checks out. Transactions that call
+     * this need dontRollbackOn = PinException.class, so that wrong tries are counted.
+     */
+    public ParcelEntity deliver(ParcelEntity parcel, UUID actorId, String pin, String note) {
+        requireNext(parcel, ParcelStatus.DELIVERED);
+        DeliveryPin.verify(parcel, pin, Instant.now());
+        return changeStatus(parcel, actorId, ParcelStatus.DELIVERED, note);
     }
 
     /** Moves a locked parcel to its next status. Callers decide first whether this person may do it. */
     public ParcelEntity changeStatus(ParcelEntity parcel, UUID actorId, ParcelStatus next, String note) {
-        if (!parcel.status.next().contains(next)) {
-            throw ApiException.conflict("A parcel that is " + parcel.status.label()
-                    + " cannot become " + next.label());
-        }
+        requireNext(parcel, next);
         if (next == ParcelStatus.COLLECTED && parcel.paidAt == null) {
             throw ApiException.conflict("This parcel has not been paid for");
         }
@@ -162,7 +186,15 @@ public class ParcelService {
             awardDriverEarnings(parcel);
         }
         notifySenderOfStatusChange(parcel, note);
+        notifyRecipientOfStatusChange(parcel);
         return parcel;
+    }
+
+    private static void requireNext(ParcelEntity parcel, ParcelStatus next) {
+        if (!parcel.status.next().contains(next)) {
+            throw ApiException.conflict("A parcel that is " + parcel.status.label()
+                    + " cannot become " + next.label());
+        }
     }
 
     @Transactional
@@ -195,6 +227,7 @@ public class ParcelService {
         }
         parcel.paidAt = Instant.now();
         recordHistory(parcel, null, note);
+        recipientNotifier.onTheWay(parcel);
         return true;
     }
 
@@ -226,6 +259,26 @@ public class ParcelService {
         } else {
             mailSender.sendStatusUpdate(sender.email, sender.name, parcel.trackingId,
                     parcel.status.label(), note, trackUrl(parcel.trackingId));
+        }
+    }
+
+    private void notifyRecipientOfStatusChange(ParcelEntity parcel) {
+        switch (parcel.status) {
+            case OUT_FOR_DELIVERY -> {
+                // On its way to a pickup point there is nothing for the recipient to do yet.
+                if (parcel.pickupPointId == null) {
+                    recipientNotifier.outForDelivery(parcel);
+                }
+            }
+            case READY_FOR_PICKUP -> {
+                if (parcel.pickupPointId != null) {
+                    recipientNotifier.readyForPickup(parcel, pickupPointRepository.findById(parcel.pickupPointId));
+                }
+            }
+            case DELIVERED -> recipientNotifier.delivered(parcel);
+            default -> {
+                // Steps inside our network are on the tracking page.
+            }
         }
     }
 
